@@ -577,4 +577,63 @@ class QueryRouterTest {
         assertTrue(allMostUsed.size <= 10)
         assertEquals("bm:bm_dl", allMostUsed.first().usageKey)
     }
+
+    @Test
+    fun `normalizeWhatsAppPhone respects configurable country code and empty raw mode`() {
+        assertEquals("9779841234567", QueryRouter.normalizeWhatsAppPhone("9841234567", "977"))
+        assertEquals("14155552671", QueryRouter.normalizeWhatsAppPhone("415-555-2671", "1"))
+        assertEquals("919876543210", QueryRouter.normalizeWhatsAppPhone("09876543210", "91"))
+        assertEquals("9841234567", QueryRouter.normalizeWhatsAppPhone("9841234567", ""))
+    }
+
+    @Test
+    fun `v2 JSON backup round-trips escaped quotes, backslashes, and whatsAppCountryCode cleanly`() {
+        val trickyBm = com.sujan.pipe.model.PipeBookmark(
+            id = "bm_tricky",
+            alias = "tricky",
+            title = "Docs \"Quoted\" \\ Path",
+            target = "https://example.com/a?x=1&y=2",
+            kind = com.sujan.pipe.model.BookmarkKind.LINK,
+            tags = "work\\dev",
+        )
+        val bundle = FullBackupBundle(
+            version = 2,
+            engines = engines,
+            bookmarks = bookmarks + trickyBm,
+            whatsAppCountryCode = "1",
+        )
+        val json = QueryRouter.exportFullBackupToJson(bundle)
+        val restored = QueryRouter.importFullBackupFromJson(json)
+        val restoredTricky = restored.bookmarks.first { it.id == "bm_tricky" }
+        assertEquals("Docs \"Quoted\" \\ Path", restoredTricky.title)
+        assertEquals("work\\dev", restoredTricky.tags)
+        assertEquals("1", restored.whatsAppCountryCode)
+    }
+
+    @Test
+    fun `quick remove history label does not double-escape quotes`() {
+        val sampleHist = listOf(
+            com.sujan.pipe.model.SearchHistoryEntry(
+                id = 42L,
+                rawInput = "yt rust",
+                engineName = "YouTube",
+                engineKeyword = "yt",
+                queryText = "rust",
+                resolvedUrl = "https://www.youtube.com/results?search_query=rust",
+                timestampEpochMs = 1_700_000_000_000L,
+            )
+        )
+        val rmResults = QueryRouter.buildPaletteResults(
+            rawInput = "rm yt",
+            engines = engines,
+            bookmarks = bookmarks,
+            contacts = emptyList(),
+            storageFiles = emptyList(),
+            scopedFolderFiles = emptyList(),
+            history = sampleHist,
+            usageMap = emptyMap(),
+        )
+        val histRm = rmResults.filterIsInstance<PaletteItem.QuickRemoveAction>().first { it.isHistory }
+        assertEquals("Delete History: \"yt rust\"", histRm.displayTitle)
+    }
 }

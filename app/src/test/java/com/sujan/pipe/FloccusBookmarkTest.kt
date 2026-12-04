@@ -258,4 +258,25 @@ class FloccusBookmarkTest {
         assertNotNull(imported)
         assertEquals("fbm", imported!!.prefixes?.floccus)
     }
+
+    @Test
+    fun `parseXbel handles CDATA titles and greater-than signs inside quoted attributes`() {
+        val trickyXbel = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <xbel version="1.0">
+              <folder id="1">
+                <title><![CDATA[C++ & Rust > Notes]]></title>
+                <bookmark id="99" data-note="a>b" href="https://example.com/guide">
+                  <title><![CDATA[Async <T> Guide]]></title>
+                </bookmark>
+              </folder>
+            </xbel>
+        """.trimIndent()
+
+        val parsed = FloccusBookmarkManager.parseXbel(trickyXbel)
+        assertEquals(1, parsed.size)
+        assertEquals("Async <T> Guide", parsed.first().title)
+        assertEquals("C++ & Rust > Notes", parsed.first().folderPath)
+        assertEquals("https://example.com/guide", parsed.first().url)
+    }
 }

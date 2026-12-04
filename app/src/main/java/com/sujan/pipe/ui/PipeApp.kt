@@ -370,6 +370,7 @@ fun PipeApp(
     onChipClick: (SearchEngine) -> Unit,
     onAliasPillClick: (String) -> Unit,
     onSubmitPrimaryAction: () -> Unit,
+    onSubmitEngineAction: (com.sujan.pipe.domain.PaletteItem.EngineAction) -> Unit = {},
     onOpenDirectUrl: (String) -> Unit = {},
     onOpenSystemSetting: (SystemSettingShortcut) -> Unit = {},
     onLaunchAppShortcut: (AppShortcutItem) -> Unit = {},
@@ -418,7 +419,7 @@ fun PipeApp(
     onQuickSaveContact: (String, String) -> Unit = { _, _ -> },
     onQuickSaveBookmark: (String, String, String, BookmarkKind, String, String?) -> Unit = { _, _, _, _, _, _ -> },
     onQuickSavePipe: (String, String, String, String?) -> Unit = { _, _, _, _ -> },
-    onQuickRemoveItem: (Boolean, String) -> Unit = { _, _ -> },
+    onQuickRemoveItem: (Boolean, String, Boolean) -> Unit = { _, _, _ -> },
     onRequestContactsPermission: () -> Unit,
     onRequestFilesPermission: () -> Unit,
     onRerunHistory: (SearchHistoryEntry) -> Unit,
@@ -472,6 +473,7 @@ fun PipeApp(
     onRebuildIndexNow: () -> Unit = {},
     onPreferredBrowserChange: (String) -> Unit = {},
     onWhatsAppFlavorChange: (WhatsAppFlavor) -> Unit = {},
+    onWhatsAppCountryCodeChange: (String) -> Unit = {},
     onAddExcludedFolder: (String) -> Unit = {},
     onRemoveExcludedFolder: (String) -> Unit = {},
     onSearchBoxPrefixChange: (String) -> Unit = {},
@@ -507,6 +509,7 @@ fun PipeApp(
                         onChipClick = onChipClick,
                         onAliasPillClick = onAliasPillClick,
                         onSubmitPrimaryAction = onSubmitPrimaryAction,
+                        onSubmitEngineAction = onSubmitEngineAction,
                         onOpenDirectUrl = onOpenDirectUrl,
                         onOpenSystemSetting = onOpenSystemSetting,
                         onLaunchAppShortcut = onLaunchAppShortcut,
@@ -618,6 +621,7 @@ fun PipeApp(
                         onRebuildIndexNow = onRebuildIndexNow,
                         onPreferredBrowserChange = onPreferredBrowserChange,
                         onWhatsAppFlavorChange = onWhatsAppFlavorChange,
+                        onWhatsAppCountryCodeChange = onWhatsAppCountryCodeChange,
                         onAddExcludedFolder = onAddExcludedFolder,
                         onRemoveExcludedFolder = onRemoveExcludedFolder,
                         onSearchBoxPrefixChange = onSearchBoxPrefixChange,
@@ -711,6 +715,7 @@ private fun PipePromptScreen(
     onChipClick: (SearchEngine) -> Unit,
     onAliasPillClick: (String) -> Unit,
     onSubmitPrimaryAction: () -> Unit,
+    onSubmitEngineAction: (com.sujan.pipe.domain.PaletteItem.EngineAction) -> Unit,
     onOpenDirectUrl: (String) -> Unit,
     onOpenSystemSetting: (SystemSettingShortcut) -> Unit,
     onLaunchAppShortcut: (AppShortcutItem) -> Unit = {},
@@ -741,7 +746,7 @@ private fun PipePromptScreen(
     onQuickSaveContact: (String, String) -> Unit,
     onQuickSaveBookmark: (String, String, String, BookmarkKind, String, String?) -> Unit,
     onQuickSavePipe: (String, String, String, String?) -> Unit,
-    onQuickRemoveItem: (Boolean, String) -> Unit,
+    onQuickRemoveItem: (Boolean, String, Boolean) -> Unit,
     onRequestContactsPermission: () -> Unit,
     onRequestFilesPermission: () -> Unit,
     onRerunHistory: (SearchHistoryEntry) -> Unit,
@@ -784,6 +789,60 @@ private fun PipePromptScreen(
         exitCalcMode()
     }
 
+    val executePaletteItem: (com.sujan.pipe.domain.PaletteItem) -> Unit = { item ->
+        when (item) {
+            is com.sujan.pipe.domain.PaletteItem.CalculatorAction -> enterCalcMode(item.expression)
+            is com.sujan.pipe.domain.PaletteItem.DirectUrlAction -> onOpenDirectUrl(item.targetUrl)
+            is com.sujan.pipe.domain.PaletteItem.SystemSettingAction -> onOpenSystemSetting(item.shortcut)
+            is com.sujan.pipe.domain.PaletteItem.AppShortcutAction -> onLaunchAppShortcut(item.shortcut)
+            is com.sujan.pipe.domain.PaletteItem.DirectNumberAction -> onExecuteDirectNumber(item, item.primaryMode)
+            is com.sujan.pipe.domain.PaletteItem.TimerAlarmAction -> onExecuteTimerAlarm(item, true)
+            is com.sujan.pipe.domain.PaletteItem.DictionaryAction -> onSelectDictionaryItem(item)
+            is com.sujan.pipe.domain.PaletteItem.ClipboardAction -> onExecuteClipboardAction(item)
+            is com.sujan.pipe.domain.PaletteItem.EngineAction -> onSubmitEngineAction(item)
+            is com.sujan.pipe.domain.PaletteItem.BookmarkAction -> onOpenBookmark(item.bookmark)
+            is com.sujan.pipe.domain.PaletteItem.FloccusBookmarkAction -> {
+                if (item.isSetupPrompt || item.bookmark == null) {
+                    onSetupFloccusClick()
+                } else {
+                    onOpenFloccusBookmark(item.bookmark)
+                }
+            }
+            is com.sujan.pipe.domain.PaletteItem.FileAction -> onOpenLocalFile(item.file)
+            is com.sujan.pipe.domain.PaletteItem.ContactAction -> {
+                when (item.preferredAction) {
+                    com.sujan.pipe.model.ContactQuickAction.WHATSAPP -> onWhatsAppContact(item.contact)
+                    com.sujan.pipe.model.ContactQuickAction.WHATSAPP_BUSINESS -> onWhatsAppBusinessContact(item.contact)
+                    com.sujan.pipe.model.ContactQuickAction.SMS -> onSmsContact(item.contact)
+                    com.sujan.pipe.model.ContactQuickAction.CALL -> onCallContact(item.contact)
+                }
+            }
+            is com.sujan.pipe.domain.PaletteItem.AppAction -> onLaunchInstalledApp(item.app)
+            is com.sujan.pipe.domain.PaletteItem.QuickAddAction -> {
+                if (item.isReadyToCommit) {
+                    when (item.kind) {
+                        QuickAddKind.CONTACT -> onQuickSaveContact(item.arg1, item.arg2)
+                        QuickAddKind.BOOKMARK -> onQuickSaveBookmark(item.arg1, item.arg2, item.arg3, item.bookmarkKind, "", item.editingId)
+                        QuickAddKind.PIPE -> onQuickSavePipe(item.arg1, item.arg2, item.arg3, item.editingId)
+                    }
+                } else {
+                    inlineQuickAdd = item
+                }
+            }
+            is com.sujan.pipe.domain.PaletteItem.QuickRemoveAction -> {
+                onQuickRemoveItem(item.isBookmark, item.targetId, item.isHistory)
+            }
+            is com.sujan.pipe.domain.PaletteItem.HistoryAction -> onRerunHistory(item.entry)
+            is com.sujan.pipe.domain.PaletteItem.YouTubeWatchAction -> {
+                if (item.isSetupPrompt || item.entry == null) {
+                    onSetupYouTubeHistoryClick()
+                } else {
+                    onOpenYouTubeWatch(item.entry, true)
+                }
+            }
+        }
+    }
+
     var lastAutoLaunchedQuery by remember { mutableStateOf("") }
     LaunchedEffect(state.searchInput.text, state.paletteResults, state.autoLaunchExactAlias, state.universalAliases) {
         val raw = state.searchInput.text.trim().lowercase()
@@ -797,7 +856,7 @@ private fun PipePromptScreen(
             if (matchedAlias != null && top != null && top.usageKey == matchedAlias.targetKey) {
                 lastAutoLaunchedQuery = raw
                 onSearchInputChange(TextFieldValue(""))
-                onSubmitPrimaryAction()
+                executePaletteItem(top)
             }
         }
     }
@@ -873,8 +932,8 @@ private fun PipePromptScreen(
             },
             existingBookmarks = state.bookmarks,
             existingEngines = state.engines,
-            onQuickDeleteBookmark = { bm -> onQuickRemoveItem(true, bm.id) },
-            onQuickDeleteEngine = { eng -> onQuickRemoveItem(false, eng.id) },
+            onQuickDeleteBookmark = { bm -> onQuickRemoveItem(true, bm.id, false) },
+            onQuickDeleteEngine = { eng -> onQuickRemoveItem(false, eng.id, false) },
             onQuickDeleteHistory = onDeleteHistory,
             onAppInfoInstalledApp = onAppInfoInstalledApp,
             onUninstallInstalledApp = onUninstallInstalledApp,
@@ -904,63 +963,7 @@ private fun PipePromptScreen(
                 runCatching { focusRequester.requestFocus() }
             },
             onSubmitPrimary = onSubmitPrimaryAction,
-            onExecuteItem = { item ->
-                when (item) {
-                    is com.sujan.pipe.domain.PaletteItem.CalculatorAction -> enterCalcMode(item.expression)
-                    is com.sujan.pipe.domain.PaletteItem.DirectUrlAction -> onOpenDirectUrl(item.targetUrl)
-                    is com.sujan.pipe.domain.PaletteItem.SystemSettingAction -> onOpenSystemSetting(item.shortcut)
-                    is com.sujan.pipe.domain.PaletteItem.AppShortcutAction -> onLaunchAppShortcut(item.shortcut)
-                    is com.sujan.pipe.domain.PaletteItem.DirectNumberAction -> onExecuteDirectNumber(item, item.primaryMode)
-                    is com.sujan.pipe.domain.PaletteItem.TimerAlarmAction -> onExecuteTimerAlarm(item, true)
-                    is com.sujan.pipe.domain.PaletteItem.DictionaryAction -> onSelectDictionaryItem(item)
-                    is com.sujan.pipe.domain.PaletteItem.ClipboardAction -> onExecuteClipboardAction(item)
-                    is com.sujan.pipe.domain.PaletteItem.EngineAction -> {
-                        val nextInput = if (item.query.isNotEmpty()) "${item.engine.keyword} ${item.query}" else item.engine.keyword
-                        onSearchInputChange(TextFieldValue(nextInput, TextRange(nextInput.length)))
-                        onSubmitPrimaryAction()
-                    }
-                    is com.sujan.pipe.domain.PaletteItem.BookmarkAction -> onOpenBookmark(item.bookmark)
-                    is com.sujan.pipe.domain.PaletteItem.FloccusBookmarkAction -> {
-                        if (item.isSetupPrompt || item.bookmark == null) {
-                            onSetupFloccusClick()
-                        } else {
-                            onOpenFloccusBookmark(item.bookmark)
-                        }
-                    }
-                    is com.sujan.pipe.domain.PaletteItem.FileAction -> onOpenLocalFile(item.file)
-                    is com.sujan.pipe.domain.PaletteItem.ContactAction -> {
-                        when (item.preferredAction) {
-                            com.sujan.pipe.model.ContactQuickAction.WHATSAPP -> onWhatsAppContact(item.contact)
-                            com.sujan.pipe.model.ContactQuickAction.WHATSAPP_BUSINESS -> onWhatsAppBusinessContact(item.contact)
-                            com.sujan.pipe.model.ContactQuickAction.SMS -> onSmsContact(item.contact)
-                            com.sujan.pipe.model.ContactQuickAction.CALL -> onCallContact(item.contact)
-                        }
-                    }
-                    is com.sujan.pipe.domain.PaletteItem.AppAction -> onLaunchInstalledApp(item.app)
-                    is com.sujan.pipe.domain.PaletteItem.QuickAddAction -> {
-                        if (item.isReadyToCommit) {
-                            when (item.kind) {
-                                QuickAddKind.CONTACT -> onQuickSaveContact(item.arg1, item.arg2)
-                                QuickAddKind.BOOKMARK -> onQuickSaveBookmark(item.arg1, item.arg2, item.arg3, item.bookmarkKind, "", item.editingId)
-                                QuickAddKind.PIPE -> onQuickSavePipe(item.arg1, item.arg2, item.arg3, item.editingId)
-                            }
-                        } else {
-                            inlineQuickAdd = item
-                        }
-                    }
-                    is com.sujan.pipe.domain.PaletteItem.QuickRemoveAction -> {
-                        onQuickRemoveItem(item.isBookmark, item.targetId)
-                    }
-                    is com.sujan.pipe.domain.PaletteItem.HistoryAction -> onRerunHistory(item.entry)
-                    is com.sujan.pipe.domain.PaletteItem.YouTubeWatchAction -> {
-                        if (item.isSetupPrompt || item.entry == null) {
-                            onSetupYouTubeHistoryClick()
-                        } else {
-                            onOpenYouTubeWatch(item.entry, true)
-                        }
-                    }
-                }
-            },
+            onExecuteItem = executePaletteItem,
             onOpenYouTubeWatch = onOpenYouTubeWatch,
             onDeleteYouTubeWatch = onDeleteYouTubeWatch,
             onBookmarkYouTubeWatch = { w ->
@@ -1326,6 +1329,9 @@ fun AsciiRaycastPaletteWindow(
                     )
                 }
             } else {
+                val aliasByTargetKey = remember(universalAliases) {
+                    universalAliases.associateBy { it.targetKey }
+                }
                 itemsIndexed(results, key = { idx, item -> "${idx}_${item.usageKey}" }) { index, item ->
                     val isTop = index == 0
                     val accentCol = c.accent
@@ -1348,7 +1354,7 @@ fun AsciiRaycastPaletteWindow(
                                 }
                             },
                     ) {
-                        val itemCustomAlias = universalAliases.firstOrNull { it.targetKey == item.usageKey }?.alias
+                        val itemCustomAlias = aliasByTargetKey[item.usageKey]?.alias
                         val rowAliasTarget = remember(item, universalAliases) {
                             extractAliasTargetInfo(item, universalAliases)
                         }
@@ -1457,39 +1463,29 @@ fun AsciiRaycastPaletteWindow(
                 style = AsciiType.title,
                 color = c.accent,
             )
-            var promptFocused by remember { mutableStateOf(true) }
-            val promptCaret = rememberBlinkingCaret(active = promptFocused)
             Box(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                val shownAnnotated = buildAnnotatedString {
-                    if (searchInput.text.isEmpty() && !promptFocused && placeholderText.isNotEmpty()) {
-                        withStyle(SpanStyle(color = c.dim)) { append(placeholderText.lowercase()) }
-                    } else {
-                        withStyle(SpanStyle(color = c.fg)) { append(searchInput.text) }
-                        if (promptFocused) {
-                            withStyle(SpanStyle(color = c.pink, fontWeight = FontWeight.Bold)) { append(promptCaret) }
-                        }
-                    }
+                if (searchInput.text.isEmpty() && placeholderText.isNotEmpty()) {
+                    AsciiText(
+                        text = placeholderText.lowercase(),
+                        style = AsciiType.body,
+                        color = c.dim,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.clearAndSetSemantics {},
+                    )
                 }
-                AsciiText(
-                    text = shownAnnotated,
-                    style = AsciiType.body,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.clearAndSetSemantics {},
-                )
                 androidx.compose.foundation.text.BasicTextField(
                     value = searchInput,
                     onValueChange = onSearchInputChange,
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(focusRequester)
-                        .onFocusChanged { promptFocused = it.isFocused }
                         .semantics { contentDescription = "command prompt" },
-                    textStyle = AsciiType.body.copy(color = Color.Transparent),
-                    cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.Transparent),
+                    textStyle = AsciiType.body.copy(color = c.fg),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(c.pink),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Text,
@@ -1763,8 +1759,9 @@ fun AsciiContactAvatar(
             null
         }
     }
+    val imageBitmap = remember(bitmap) { bitmap?.asImageBitmap() }
     CellBitmapImage(
-        bitmap = bitmap?.asImageBitmap(),
+        bitmap = imageBitmap,
         contentDescription = "photo of ${contact.displayName}",
         cellCols = 4,
         cellRows = 2,
@@ -1792,8 +1789,9 @@ fun AsciiFaviconBadge(
             bitmap = com.sujan.pipe.data.FaviconManager.loadFavicon(context, url)
         }
     }
+    val imageBitmap = remember(bitmap) { bitmap?.asImageBitmap() }
     CellBitmapImage(
-        bitmap = bitmap?.asImageBitmap(),
+        bitmap = imageBitmap,
         contentDescription = "icon for $fallbackText",
         cellCols = com.sujan.pipe.ui.ascii.UNIFIED_THUMB_COLS,
         cellRows = com.sujan.pipe.ui.ascii.UNIFIED_THUMB_ROWS,
@@ -1818,7 +1816,7 @@ fun AsciiYouTubeThumbBadge(
     var bitmap by remember(thumbnailPath) {
         mutableStateOf(
             if (thumbnailPath.isNotBlank()) {
-                com.sujan.pipe.data.OfflineYouTubeHistoryManager.loadLocalThumbnail(thumbnailPath)
+                com.sujan.pipe.data.OfflineYouTubeHistoryManager.peekLocalThumbnail(thumbnailPath)
             } else null
         )
     }
@@ -1829,8 +1827,9 @@ fun AsciiYouTubeThumbBadge(
             }
         }
     }
+    val imageBitmap = remember(bitmap) { bitmap?.asImageBitmap() }
     CellBitmapImage(
-        bitmap = bitmap?.asImageBitmap(),
+        bitmap = imageBitmap,
         contentDescription = "youtube watch thumbnail",
         cellCols = com.sujan.pipe.ui.ascii.UNIFIED_THUMB_COLS,
         cellRows = com.sujan.pipe.ui.ascii.UNIFIED_THUMB_ROWS,
@@ -2431,8 +2430,9 @@ fun AsciiThumbnailBadge(
             com.sujan.pipe.data.DeviceIntegrationManager.loadImageThumbnail(filePath, 128)
         }
     }
+    val imageBitmap = remember(bitmap) { bitmap?.asImageBitmap() }
     CellBitmapImage(
-        bitmap = bitmap?.asImageBitmap(),
+        bitmap = imageBitmap,
         contentDescription = "image preview thumbnail",
         cellCols = 4,
         cellRows = 2,
@@ -2482,8 +2482,9 @@ fun AsciiImagePreviewDialog(
                 maxLines = 1,
             )
             val previewCols = (grid.cols - 6).coerceIn(16, 32)
+            val imageBitmap = remember(bitmap) { bitmap?.asImageBitmap() }
             CellBitmapImage(
-                bitmap = bitmap?.asImageBitmap(),
+                bitmap = imageBitmap,
                 contentDescription = file.name,
                 grid = grid,
                 cellCols = previewCols,
@@ -2924,13 +2925,13 @@ fun AsciiRaycastRow(
                 AsciiText(
                     text = titleAnnotated,
                     style = if (isTop) AsciiType.title else AsciiType.body,
-                    color = if (pressed) c.bg else c.fg,
+                    color = c.fg,
                     maxLines = 1,
                 )
                 AsciiText(
                     text = subAnnotated,
                     style = AsciiType.small,
-                    color = if (pressed) c.bg else c.dim,
+                    color = c.dim,
                     maxLines = if (item is com.sujan.pipe.domain.PaletteItem.DictionaryAction) 2 else 1,
                 )
             }
@@ -4579,6 +4580,7 @@ private fun PipeSettingsScreen(
     onRebuildIndexNow: () -> Unit,
     onPreferredBrowserChange: (String) -> Unit,
     onWhatsAppFlavorChange: (WhatsAppFlavor) -> Unit = {},
+    onWhatsAppCountryCodeChange: (String) -> Unit = {},
     onAddExcludedFolder: (String) -> Unit,
     onRemoveExcludedFolder: (String) -> Unit,
     onSearchBoxPrefixChange: (String) -> Unit,
@@ -5427,6 +5429,26 @@ private fun PipeSettingsScreen(
                                 WhatsAppFlavor.BUSINESS to "wa.b",
                             ),
                             onSelect = onWhatsAppFlavorChange,
+                        )
+                        var countryCodeField by remember(state.whatsAppCountryCode) {
+                            mutableStateOf(
+                                TextFieldValue(
+                                    state.whatsAppCountryCode,
+                                    TextRange(state.whatsAppCountryCode.length),
+                                )
+                            )
+                        }
+                        AsciiTextField(
+                            label = "whatsapp default country code (empty = raw digits)",
+                            promptPrefix = "+",
+                            value = countryCodeField,
+                            onValueChange = { next ->
+                                val filtered = next.text.filter { it.isDigit() }.take(4)
+                                countryCodeField = TextFieldValue(filtered, TextRange(filtered.length))
+                                onWhatsAppCountryCodeChange(filtered)
+                            },
+                            placeholder = "977",
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         )
                         AsciiInlineSegmentedRow(
                             label = "share text action",

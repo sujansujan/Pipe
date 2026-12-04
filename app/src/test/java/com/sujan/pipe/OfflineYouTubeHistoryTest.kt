@@ -431,4 +431,55 @@ class OfflineYouTubeHistoryTest {
         assertEquals("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=95s", upgraded.resumeUrl)
         assertEquals(1, upgradedList.size)
     }
+
+    @Test
+    fun `upsertSingleEntry resets position to 0 on fresh rewatch and mergeEntries deduplicates metadata entries`() {
+        val t0 = 1_700_000_000_000L
+        val firstWatch = YouTubeWatchEntry(
+            id = "meta:deep dive|tech channel",
+            videoId = "",
+            title = "Deep Dive",
+            channel = "Tech Channel",
+            watchedAtMs = t0,
+            durationMs = 600_000L,
+            positionMs = 300_000L,
+            watchCount = 1,
+        )
+        val freshRewatch = firstWatch.copy(
+            watchedAtMs = t0 + 3_600_000L,
+            positionMs = 0L,
+        )
+        val afterRewatch = OfflineYouTubeHistoryManager.upsertSingleEntry(listOf(firstWatch), freshRewatch)
+        assertEquals(1, afterRewatch.size)
+        assertEquals(2, afterRewatch.first().watchCount)
+        assertEquals(0L, afterRewatch.first().positionMs)
+
+        val takeoutWithVid = YouTubeWatchEntry(
+            id = "abc123DEF45",
+            videoId = "abc123DEF45",
+            title = "Deep Dive",
+            channel = "Tech Channel",
+            url = "https://www.youtube.com/watch?v=abc123DEF45",
+            watchedAtMs = t0 + 10_000L,
+            sourceApp = "Takeout",
+        )
+        val merged = OfflineYouTubeHistoryManager.mergeEntries(listOf(firstWatch), listOf(takeoutWithVid))
+        assertEquals(1, merged.size)
+        assertEquals("abc123DEF45", merged.first().videoId)
+        assertEquals("abc123DEF45", merged.first().id)
+    }
+
+    @Test
+    fun `parseTakeoutHtml parses real dates instead of fabricating current time`() {
+        val oldHtml = """
+            <!DOCTYPE html><html><body>
+            <div class="content-cell">Watched <a href="https://www.youtube.com/watch?v=xyz987UVW12">Old Talk</a><br>
+            <a href="https://www.youtube.com/channel/UC123">Speaker</a><br>Jan 15, 2021, 3:10:00 PM UTC</div>
+            </body></html>
+        """.trimIndent()
+        val parsed = OfflineYouTubeHistoryManager.parseYouTubeHistoryContent(oldHtml)
+        assertEquals(1, parsed.size)
+        // Jan 15, 2021 UTC is around 1610723400000L (well before 2022)
+        assertTrue(parsed.first().watchedAtMs in 1_610_668_800_000L..1_610_755_200_000L)
+    }
 }

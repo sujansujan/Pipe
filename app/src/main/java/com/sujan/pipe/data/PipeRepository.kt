@@ -18,6 +18,9 @@ import com.sujan.pipe.ui.ascii.PaletteChoice
 import com.sujan.pipe.ui.ascii.ThemeMode
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 enum class ExternalTextMode { OPEN_OVERLAY, OPEN_PROMPT, DIRECT_PIPE }
 
@@ -29,7 +32,26 @@ class PipeRepository(context: Context) {
         appContext.getSharedPreferences("pipe_ascii_prefs", Context.MODE_PRIVATE)
 
     private fun refreshOverlayWidgets() {
-        runCatching { com.sujan.pipe.widget.PipeWidgetProvider.refreshAll(appContext) }
+        scheduleWidgetRefresh(appContext)
+    }
+
+    companion object {
+        private val widgetRefreshExecutor = Executors.newSingleThreadScheduledExecutor()
+        private val widgetRefreshLock = Any()
+        private var pendingWidgetRefresh: ScheduledFuture<*>? = null
+
+        private fun scheduleWidgetRefresh(appCtx: Context) {
+            synchronized(widgetRefreshLock) {
+                pendingWidgetRefresh?.cancel(false)
+                pendingWidgetRefresh = runCatching {
+                    widgetRefreshExecutor.schedule(
+                        { runCatching { com.sujan.pipe.widget.PipeWidgetProvider.refreshAll(appCtx) } },
+                        150L,
+                        TimeUnit.MILLISECONDS,
+                    )
+                }.getOrNull()
+            }
+        }
     }
 
     fun loadEngines(): List<SearchEngine> {
@@ -99,6 +121,7 @@ class PipeRepository(context: Context) {
             .putString("prefix_yt_history_v1", config.youtubeHistoryClean)
             .putString("prefix_floccus_v1", config.floccusClean)
             .apply()
+        refreshOverlayWidgets()
     }
 
     fun loadWhatsAppFlavor(): WhatsAppFlavor =
@@ -106,6 +129,13 @@ class PipeRepository(context: Context) {
 
     fun saveWhatsAppFlavor(flavor: WhatsAppFlavor) {
         prefs.edit().putString("whatsapp_flavor_v1", flavor.name).apply()
+    }
+
+    fun loadWhatsAppCountryCode(): String =
+        prefs.getString("whatsapp_country_code_v1", "977")?.filter { it.isDigit() } ?: "977"
+
+    fun saveWhatsAppCountryCode(code: String) {
+        prefs.edit().putString("whatsapp_country_code_v1", code.filter { it.isDigit() }.take(4)).apply()
     }
 
     fun loadDictionaryWordCount(): Int = prefs.getInt("dict_word_count_v1", 0)
@@ -167,6 +197,7 @@ class PipeRepository(context: Context) {
         excludedFolders = loadExcludedFolders(),
         usageCounts = loadUsageCounts(),
         universalAliases = loadUniversalAliases(),
+        whatsAppCountryCode = loadWhatsAppCountryCode(),
     )
 
     fun applyFullBackupBundle(bundle: FullBackupBundle) {
@@ -187,6 +218,9 @@ class PipeRepository(context: Context) {
         }
         if (bundle.universalAliases.isNotEmpty()) {
             saveUniversalAliases(bundle.universalAliases)
+        }
+        if (bundle.whatsAppCountryCode != null) {
+            saveWhatsAppCountryCode(bundle.whatsAppCountryCode)
         }
     }
 

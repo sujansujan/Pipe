@@ -2,9 +2,9 @@ package com.sujan.pipe.data
 
 import android.content.Context
 import android.net.Uri
+import android.util.JsonReader
+import android.util.JsonToken
 import com.sujan.pipe.model.DictionaryEntry
-import org.json.JSONArray
-import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedReader
 import java.io.BufferedWriter
@@ -125,7 +125,7 @@ object OfflineDictionaryManager {
         return readSliceFromOffset(dictFile, startOffset, q, limit)
     }
 
-    private fun readSliceFromOffset(
+    internal fun readSliceFromOffset(
         dictFile: File,
         startOffset: Long,
         queryLower: String,
@@ -224,7 +224,7 @@ object OfflineDictionaryManager {
         return rebuilt
     }
 
-    private fun buildByteOffsetIndex(dictFile: File, idxFile: File): Map<String, Long> {
+    internal fun buildByteOffsetIndex(dictFile: File, idxFile: File): Map<String, Long> {
         val offsets = LinkedHashMap<String, Long>()
         try {
             RandomAccessFile(dictFile, "r").use { raf ->
@@ -232,9 +232,10 @@ object OfflineDictionaryManager {
                 while (true) {
                     val rawLine = raf.readLine() ?: break
                     val nextOffset = raf.filePointer
-                    val tabIdx = rawLine.indexOf('\t')
+                    val line = String(rawLine.toByteArray(Charsets.ISO_8859_1), StandardCharsets.UTF_8)
+                    val tabIdx = line.indexOf('\t')
                     if (tabIdx > 0) {
-                        val word = rawLine.substring(0, tabIdx).trim().lowercase()
+                        val word = line.substring(0, tabIdx).trim().lowercase()
                         if (word.isNotEmpty()) {
                             val p1 = word.take(1)
                             if (p1 !in offsets) offsets[p1] = lineStartOffset
@@ -247,10 +248,15 @@ object OfflineDictionaryManager {
                     lineStartOffset = nextOffset
                 }
             }
-            BufferedWriter(OutputStreamWriter(FileOutputStream(idxFile), StandardCharsets.UTF_8)).use { out ->
+            val tmpIdx = File(idxFile.parentFile, "${idxFile.name}.tmp")
+            BufferedWriter(OutputStreamWriter(FileOutputStream(tmpIdx), StandardCharsets.UTF_8)).use { out ->
                 for ((k, v) in offsets) {
                     out.write("$k\t$v\n")
                 }
+            }
+            if (!tmpIdx.renameTo(idxFile)) {
+                tmpIdx.copyTo(idxFile, overwrite = true)
+                tmpIdx.delete()
             }
         } catch (_: Exception) {
         }
@@ -275,7 +281,7 @@ object OfflineDictionaryManager {
         val head = if (readCount > 0) String(previewChars, 0, readCount).trimStart() else ""
 
         val parsedEntries = when {
-            head.startsWith("{") || head.startsWith("[") -> parseJsonDictionary(reader.readText())
+            head.startsWith("{") || head.startsWith("[") -> parseJsonDictionaryStreaming(reader)
             else -> parseDelimitedDictionary(reader)
         }
 
@@ -289,20 +295,27 @@ object OfflineDictionaryManager {
 
         val dictFile = getDictFile(context)
         val idxFile = getIdxFile(context)
-        BufferedWriter(OutputStreamWriter(FileOutputStream(dictFile), StandardCharsets.UTF_8)).use { writer ->
+        val tmpDict = File(dictFile.parentFile, "${dictFile.name}.tmp")
+        var writtenCount = 0
+        BufferedWriter(OutputStreamWriter(FileOutputStream(tmpDict), StandardCharsets.UTF_8)).use { writer ->
             for (item in sorted) {
-                val cleanWord = item.word.replace('\t', ' ').replace('\n', ' ').trim()
-                val cleanPos = item.partOfSpeech.replace('\t', ' ').replace('\n', ' ').trim().ifEmpty { "def" }
-                val cleanDef = item.definition.replace('\t', ' ').replace('\n', ' ').trim()
-                val cleanSyn = item.synonyms.replace('\t', ' ').replace('\n', ' ').trim()
-                val cleanEx = item.example.replace('\t', ' ').replace('\n', ' ').trim()
+                val cleanWord = item.word.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim()
+                val cleanPos = item.partOfSpeech.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim().ifEmpty { "def" }
+                val cleanDef = item.definition.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim()
+                val cleanSyn = item.synonyms.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim()
+                val cleanEx = item.example.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ').trim()
                 if (cleanWord.isNotEmpty() && cleanDef.isNotEmpty()) {
                     writer.write("$cleanWord\t$cleanPos\t$cleanDef\t$cleanSyn\t$cleanEx\n")
+                    writtenCount++
                 }
             }
         }
+        if (!tmpDict.renameTo(dictFile)) {
+            tmpDict.copyTo(dictFile, overwrite = true)
+            tmpDict.delete()
+        }
         cachedPrefixOffsets = buildByteOffsetIndex(dictFile, idxFile)
-        return sorted.size
+        return writtenCount
     }
 
     private fun parseDelimitedDictionary(reader: BufferedReader): List<DictionaryEntry> {
@@ -378,65 +391,148 @@ object OfflineDictionaryManager {
         return result
     }
 
-    private fun parseJsonDictionary(rawJson: String): List<DictionaryEntry> {
+    private fun JsonReader.nextSafeString(): String = when (peek()) {
+        JsonToken.STRING, JsonToken.NUMBER -> nextString().trim()
+        JsonToken.BOOLEAN -> nextBoolean().toString()
+        else -> {
+            skipValue()
+            ""
+        }
+    }
+
+    private fun parseJsonDictionaryStreaming(reader: BufferedReader): List<DictionaryEntry> {
         val out = mutableListOf<DictionaryEntry>()
-        val trimmed = rawJson.trim()
         try {
-            if (trimmed.startsWith("[")) {
-                val arr = JSONArray(trimmed)
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val w = obj.optString("word", "").trim()
-                    val pos = obj.optString("type", obj.optString("pos", "def")).trim().ifEmpty { "def" }
-                    val def = obj.optString("description", obj.optString("definition", obj.optString("meaning", ""))).trim()
-                    if (w.isNotEmpty() && def.isNotEmpty()) {
-                        out.add(DictionaryEntry(w, pos, def))
-                    }
-                }
-            } else if (trimmed.startsWith("{")) {
-                val root = JSONObject(trimmed)
-                val keys = root.keys()
-                while (keys.hasNext()) {
-                    val key = keys.next()
-                    val value = root.opt(key) ?: continue
-                    when (value) {
-                        is String -> {
-                            val cleanDef = value.trim()
-                            if (key.isNotBlank() && cleanDef.isNotEmpty()) {
-                                out.add(DictionaryEntry(key.trim(), "def", cleanDef.take(500)))
+            val jr = JsonReader(reader).apply { isLenient = true }
+            when (jr.peek()) {
+                JsonToken.BEGIN_ARRAY -> {
+                    jr.beginArray()
+                    while (jr.hasNext()) {
+                        if (jr.peek() != JsonToken.BEGIN_OBJECT) {
+                            jr.skipValue()
+                            continue
+                        }
+                        var w = ""
+                        var pos = "def"
+                        var def = ""
+                        jr.beginObject()
+                        while (jr.hasNext()) {
+                            when (jr.nextName()) {
+                                "word" -> w = jr.nextSafeString()
+                                "type", "pos" -> {
+                                    val v = jr.nextSafeString()
+                                    if (v.isNotEmpty()) pos = v
+                                }
+                                "description", "definition", "meaning" -> {
+                                    val v = jr.nextSafeString()
+                                    if (def.isEmpty() && v.isNotEmpty()) def = v
+                                }
+                                else -> jr.skipValue()
                             }
                         }
-                        is JSONObject -> {
-                            val word = value.optString("word", key).trim()
-                            val meanings = value.optJSONArray("meanings")
-                            if (meanings != null && meanings.length() > 0) {
-                                for (mIdx in 0 until meanings.length().coerceAtMost(3)) {
-                                    val m = meanings.optJSONObject(mIdx) ?: continue
-                                    val pos = m.optString("speech_part", "def").trim().ifEmpty { "def" }
-                                    val def = m.optString("def", "").trim()
-                                    val ex = m.optString("example", "").trim()
-                                    val synArr = m.optJSONArray("synonyms")
-                                    val syns = buildList {
-                                        if (synArr != null) {
-                                            for (sIdx in 0 until synArr.length().coerceAtMost(5)) {
-                                                val s = synArr.optString(sIdx, "").trim()
-                                                if (s.isNotEmpty()) add(s)
+                        jr.endObject()
+                        if (w.isNotEmpty() && def.isNotEmpty()) {
+                            out.add(DictionaryEntry(w, pos, def))
+                        }
+                    }
+                    jr.endArray()
+                }
+                JsonToken.BEGIN_OBJECT -> {
+                    jr.beginObject()
+                    while (jr.hasNext()) {
+                        val key = jr.nextName()
+                        when (jr.peek()) {
+                            JsonToken.STRING -> {
+                                val cleanDef = jr.nextString().trim()
+                                if (key.isNotBlank() && cleanDef.isNotEmpty()) {
+                                    out.add(DictionaryEntry(key.trim(), "def", cleanDef.take(500)))
+                                }
+                            }
+                            JsonToken.BEGIN_OBJECT -> {
+                                var word = key.trim()
+                                var fallbackDef = ""
+                                val meaningsCollected = mutableListOf<DictionaryEntry>()
+                                jr.beginObject()
+                                while (jr.hasNext()) {
+                                    when (jr.nextName()) {
+                                        "word" -> {
+                                            val v = jr.nextSafeString()
+                                            if (v.isNotEmpty()) word = v
+                                        }
+                                        "definition", "meaning" -> {
+                                            val v = jr.nextSafeString()
+                                            if (fallbackDef.isEmpty() && v.isNotEmpty()) fallbackDef = v
+                                        }
+                                        "meanings" -> {
+                                            if (jr.peek() == JsonToken.BEGIN_ARRAY) {
+                                                jr.beginArray()
+                                                while (jr.hasNext()) {
+                                                    if (jr.peek() != JsonToken.BEGIN_OBJECT || meaningsCollected.size >= 3) {
+                                                        jr.skipValue()
+                                                        continue
+                                                    }
+                                                    var pos = "def"
+                                                    var mDef = ""
+                                                    var ex = ""
+                                                    val syns = mutableListOf<String>()
+                                                    jr.beginObject()
+                                                    while (jr.hasNext()) {
+                                                        when (jr.nextName()) {
+                                                            "speech_part" -> {
+                                                                val v = jr.nextSafeString()
+                                                                if (v.isNotEmpty()) pos = v
+                                                            }
+                                                            "def" -> mDef = jr.nextSafeString()
+                                                            "example" -> ex = jr.nextSafeString()
+                                                            "synonyms" -> {
+                                                                if (jr.peek() == JsonToken.BEGIN_ARRAY) {
+                                                                    jr.beginArray()
+                                                                    while (jr.hasNext()) {
+                                                                        if (syns.size < 5) {
+                                                                            val s = jr.nextSafeString()
+                                                                            if (s.isNotEmpty()) syns.add(s)
+                                                                        } else {
+                                                                            jr.skipValue()
+                                                                        }
+                                                                    }
+                                                                    jr.endArray()
+                                                                } else {
+                                                                    jr.skipValue()
+                                                                }
+                                                            }
+                                                            else -> jr.skipValue()
+                                                        }
+                                                    }
+                                                    jr.endObject()
+                                                    if (mDef.isNotEmpty()) {
+                                                        meaningsCollected.add(
+                                                            DictionaryEntry(word, pos, mDef, syns.joinToString(", "), ex)
+                                                        )
+                                                    }
+                                                }
+                                                jr.endArray()
+                                            } else {
+                                                jr.skipValue()
                                             }
                                         }
-                                    }.joinToString(", ")
-                                    if (word.isNotEmpty() && def.isNotEmpty()) {
-                                        out.add(DictionaryEntry(word, pos, def, syns, ex))
+                                        else -> jr.skipValue()
                                     }
                                 }
-                            } else {
-                                val def = value.optString("definition", value.optString("meaning", "")).trim()
-                                if (word.isNotEmpty() && def.isNotEmpty()) {
-                                    out.add(DictionaryEntry(word, "def", def))
+                                jr.endObject()
+                                if (meaningsCollected.isNotEmpty()) {
+                                    meaningsCollected.forEach { m ->
+                                        if (word.isNotEmpty()) out.add(m.copy(word = word))
+                                    }
+                                } else if (word.isNotEmpty() && fallbackDef.isNotEmpty()) {
+                                    out.add(DictionaryEntry(word, "def", fallbackDef))
                                 }
                             }
+                            else -> jr.skipValue()
                         }
                     }
+                    jr.endObject()
                 }
+                else -> Unit
             }
         } catch (_: Exception) {
         }

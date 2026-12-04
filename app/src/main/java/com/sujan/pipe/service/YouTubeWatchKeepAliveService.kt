@@ -112,10 +112,12 @@ class YouTubeWatchKeepAliveService : Service() {
 
             val intent = Intent(appCtx, YouTubeWatchKeepAliveService::class.java)
             if (shouldRun) {
-                runCatching {
-                    appCtx.startForegroundService(intent)
-                }.onFailure { err ->
-                    Log.w(TAG, "startForegroundService skipped: ${err.message}")
+                if (!isRunning) {
+                    runCatching {
+                        appCtx.startForegroundService(intent)
+                    }.onFailure { err ->
+                        Log.w(TAG, "startForegroundService skipped: ${err.message}")
+                    }
                 }
             } else if (isRunning) {
                 runCatching { appCtx.stopService(intent) }

@@ -97,6 +97,7 @@ data class PipeUiState(
     val installedBrowsers: List<com.sujan.pipe.model.InstalledAppItem> = emptyList(),
     val preferredBrowserPackage: String = "auto",
     val whatsAppFlavor: com.sujan.pipe.model.WhatsAppFlavor = com.sujan.pipe.model.WhatsAppFlavor.BOTH,
+    val whatsAppCountryCode: String = "977",
     val excludedFolders: List<String> = listOf(".Statuses", ".thumbnails"),
     val searchBoxPrefix: String = "> ",
     val searchBoxPlaceholder: String = "pipe for???",
@@ -156,14 +157,17 @@ data class PipeUiState(
     val jsonDialogMode: JsonDialogMode? = null,
     val jsonStatusMessage: String? = null,
 ) {
-    val parsedCommand: ParsedPromptCommand
-        get() = QueryRouter.parsePromptCommand(searchInput.text, bookmarks, engines, prefixConfig)
+    val parsedCommand: ParsedPromptCommand by lazy(LazyThreadSafetyMode.NONE) {
+        QueryRouter.parsePromptCommand(searchInput.text, bookmarks, engines, prefixConfig)
+    }
 
-    val liveResolution: RouteResolution
-        get() = QueryRouter.resolve(searchInput.text, engines, prefixConfig)
+    val liveResolution: RouteResolution by lazy(LazyThreadSafetyMode.NONE) {
+        QueryRouter.resolve(searchInput.text, engines, prefixConfig)
+    }
 
-    val suggestedEngines: List<SearchEngine>
-        get() = QueryRouter.suggestEngines(searchInput.text, engines)
+    val suggestedEngines: List<SearchEngine> by lazy(LazyThreadSafetyMode.NONE) {
+        QueryRouter.suggestEngines(searchInput.text, engines)
+    }
 }
 
 class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
@@ -201,6 +205,7 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
             indexedFolderCount = repository.loadIndexedFolderCount(),
             preferredBrowserPackage = repository.loadPreferredBrowserPackage(),
             whatsAppFlavor = repository.loadWhatsAppFlavor(),
+            whatsAppCountryCode = repository.loadWhatsAppCountryCode(),
             excludedFolders = repository.loadExcludedFolders(),
             searchBoxPrefix = repository.loadSearchBoxPrefix(),
             searchBoxPlaceholder = repository.loadSearchBoxPlaceholder(),
@@ -217,10 +222,11 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
         recomputePaletteAsync()
     }
 
-    private fun recomputePaletteAsync() {
+    private fun recomputePaletteAsync(debounceMs: Long = 0L) {
         searchJob?.cancel()
         val snap = _uiState.value
         searchJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+            if (debounceMs > 0L) delay(debounceMs)
             val computed = QueryRouter.buildPaletteResults(
                 rawInput = snap.searchInput.text,
                 engines = snap.engines,
@@ -236,6 +242,7 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
                 dictionaryMatches = snap.dictionaryMatches,
                 isDictionaryInstalled = snap.isDictionaryInstalled,
                 whatsAppFlavor = snap.whatsAppFlavor,
+                whatsAppCountryCode = snap.whatsAppCountryCode,
                 appShortcuts = snap.appShortcuts,
                 universalAliases = snap.universalAliases,
                 youtubeHistoryMatches = snap.youtubeHistoryMatches,
@@ -479,8 +486,12 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
     }
 
     fun updateSearchInput(newValue: TextFieldValue) {
+        val textChanged = _uiState.value.searchInput.text != newValue.text
         _uiState.update { it.copy(searchInput = newValue, launchError = null) }
-        recomputePaletteAsync()
+        if (textChanged) {
+            val debounce = if (_uiState.value.storageFiles.size > 2000 && newValue.text.isNotEmpty()) 30L else 0L
+            recomputePaletteAsync(debounceMs = debounce)
+        }
     }
 
     fun setSearchTextFromExternal(text: String) {
@@ -514,6 +525,7 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
                 launchError = null,
             )
         }
+        recomputePaletteAsync()
     }
 
     fun applyPrefixAlias(alias: String) {
@@ -608,6 +620,13 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
         recomputePaletteAsync()
     }
 
+    fun setWhatsAppCountryCode(code: String) {
+        val clean = code.filter { it.isDigit() }.take(4)
+        repository.saveWhatsAppCountryCode(clean)
+        _uiState.update { it.copy(whatsAppCountryCode = clean) }
+        recomputePaletteAsync()
+    }
+
     fun addExcludedFolder(pattern: String) {
         val clean = pattern.trim()
         if (clean.isEmpty()) return
@@ -696,6 +715,7 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
         }
         repository.saveBookmarks(updated)
         _uiState.update { it.copy(bookmarks = updated, bookmarkForm = BookmarkFormState(isOpen = false)) }
+        recomputePaletteAsync()
     }
 
     fun deleteBookmark(bm: PipeBookmark) {
@@ -832,6 +852,7 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
         repository.saveHistory(updated)
         _uiState.update { it.copy(history = updated) }
         postUndo("deleted \"${entry.rawInput.take(18)}\"", UndoPayload.DeletedHistoryItem(entry, idx))
+        recomputePaletteAsync()
     }
 
     fun clearAllHistory() {
@@ -840,6 +861,7 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
         repository.saveHistory(emptyList())
         _uiState.update { it.copy(history = emptyList()) }
         postUndo("cleared ${prev.size} history items", UndoPayload.ClearedHistory(prev))
+        recomputePaletteAsync()
     }
 
     fun openAddEngineForm() {
@@ -927,12 +949,14 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
         }
         repository.saveEngines(updated)
         _uiState.update { it.copy(engines = repository.loadEngines(), engineForm = EngineFormState(isOpen = false)) }
+        recomputePaletteAsync()
     }
 
     fun setDefaultEngine(id: String) {
         val updated = _uiState.value.engines.map { it.copy(isDefault = it.id == id) }
         repository.saveEngines(updated)
         _uiState.update { it.copy(engines = updated) }
+        recomputePaletteAsync()
     }
 
     fun moveEngine(index: Int, delta: Int) {
@@ -943,6 +967,7 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
         list.add(target, item)
         repository.saveEngines(list)
         _uiState.update { it.copy(engines = list) }
+        recomputePaletteAsync()
     }
 
     fun deleteEngine(engine: SearchEngine) {
@@ -955,6 +980,7 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
         repository.saveEngines(rem)
         _uiState.update { it.copy(engines = rem) }
         postUndo("deleted |${engine.keyword}", UndoPayload.DeletedEngine(engine, idx))
+        recomputePaletteAsync()
     }
 
     fun resetEnginesToDefault() {
@@ -962,6 +988,7 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
         repository.saveEngines(DefaultEngines.LIST)
         _uiState.update { it.copy(engines = DefaultEngines.LIST, jsonStatusMessage = "ok: reset to ${DefaultEngines.LIST.size} default pipes") }
         postUndo("reset engines to defaults", UndoPayload.ResetEngines(prev))
+        recomputePaletteAsync()
     }
 
     fun setThemeMode(m: ThemeMode) {
@@ -1029,6 +1056,7 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
             excludedFolders = _uiState.value.excludedFolders,
             usageCounts = _uiState.value.usageCounts,
             universalAliases = _uiState.value.universalAliases,
+            whatsAppCountryCode = _uiState.value.whatsAppCountryCode,
         )
     )
 
@@ -1041,7 +1069,9 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
                 bookmarks = repository.loadBookmarks(),
                 prefixConfig = repository.loadPrefixConfig(),
                 excludedFolders = repository.loadExcludedFolders(),
+                usageCounts = repository.loadUsageCounts(),
                 universalAliases = repository.loadUniversalAliases(),
+                whatsAppCountryCode = repository.loadWhatsAppCountryCode(),
                 jsonDialogMode = null,
                 jsonStatusMessage = "ok: imported ${bundle.engines.size} pipes" +
                     (if (bundle.bookmarks.isNotEmpty()) " & ${bundle.bookmarks.size} bookmarks" else "") +
@@ -1100,6 +1130,7 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
                 _uiState.update { it.copy(history = p.previousEntries, undoBanner = null) }
             }
         }
+        recomputePaletteAsync()
     }
 
     fun dismissUndo() {

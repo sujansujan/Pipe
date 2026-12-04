@@ -11,6 +11,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Offline-first cached Favicon fetcher for URL bookmarks, search pipes, direct URLs, and search history.
@@ -18,8 +19,10 @@ import java.net.URL
  */
 object FaviconManager {
 
+    private const val FAILED_HOST_COOLDOWN_MS = 10 * 60 * 1000L
+
     private val memoryCache = LruCache<String, Bitmap>(128)
-    private val failedHosts = mutableSetOf<String>()
+    private val failedHosts = ConcurrentHashMap<String, Long>()
 
     fun extractHost(rawUrl: String): String? {
         val trimmed = rawUrl.trim()
@@ -51,7 +54,10 @@ object FaviconManager {
             }
         }
 
-        if (host in failedHosts) return@withContext null
+        val lastFailMs = failedHosts[host]
+        if (lastFailMs != null && (System.currentTimeMillis() - lastFailMs) < FAILED_HOST_COOLDOWN_MS) {
+            return@withContext null
+        }
 
         val endpoints = listOf(
             "https://www.google.com/s2/favicons?domain=$host&sz=64",
@@ -60,6 +66,7 @@ object FaviconManager {
         for (endpoint in endpoints) {
             val bmp = fetchBitmapFromUrl(endpoint)
             if (bmp != null) {
+                failedHosts.remove(host)
                 memoryCache.put(host, bmp)
                 runCatching {
                     if (!dir.exists()) dir.mkdirs()
@@ -70,7 +77,7 @@ object FaviconManager {
                 return@withContext bmp
             }
         }
-        failedHosts.add(host)
+        failedHosts[host] = System.currentTimeMillis()
         null
     }
 

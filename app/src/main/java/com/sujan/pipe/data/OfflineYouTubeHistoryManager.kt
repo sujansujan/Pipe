@@ -29,16 +29,17 @@ import java.util.TimeZone
 import java.util.zip.GZIPInputStream
 
 /**
- * 100% Offline YouTube Watch History Engine for `pipe`.
+ * Local YouTube Watch History Engine for `pipe`.
  *
  * Capabilities:
- * - Zero cloud/account/network dependency: all watched videos, positions, watch counts, and optional
- *   media-session thumbnails live locally in `filesDir/pipe_yt_history_v1.tsv` & `filesDir/yt_thumbs/`.
- * - Live offline capture from `YouTubeWatchListenerService` (`NotificationListenerService` + `MediaSessionManager`),
+ * - Local-first storage: all watched videos, positions, watch counts, and optional media-session
+ *   thumbnails live locally in `filesDir/pipe_yt_history_v1.tsv` & `filesDir/yt_thumbs/` (with
+ *   optional online YouTube search lookup to resolve exact `videoId`s for `&t=` resume).
+ * - Live capture from `YouTubeWatchListenerService` (`NotificationListenerService` + `MediaSessionManager`),
  *   plus automatic link/share capture from `WebSearchReceiverActivity`, `TextPipeActivity`, and `openUrlExcludingSelf`.
- * - Multi-format offline import: Google Takeout `watch-history.json` / `watch-history.html`,
+ * - Multi-format local import: Google Takeout `watch-history.json` / `watch-history.html`,
  *   NewPipe / PipePipe / LibreTube / Grayjay JSON, FreeTube `history.db` (NDJSON), Pipe JSON/TSV, and CSV.
- * - Full offline export to JSON or TSV.
+ * - Full export to JSON or TSV.
  */
 object OfflineYouTubeHistoryManager {
 
@@ -827,8 +828,8 @@ object OfflineYouTubeHistoryManager {
         val bestDuration = if (incoming.durationMs > 0L) incoming.durationMs else prev.durationMs
         val bestPosition = when {
             incoming.positionMs > 0L -> incoming.positionMs
-            isMostRecentAndSameSession -> prev.positionMs
-            else -> prev.positionMs
+            isMostRecentAndSameSession || incomingIsPlaceholder -> prev.positionMs
+            else -> 0L
         }
         val bestThumb = incoming.thumbnailPath.ifBlank { prev.thumbnailPath }
         val bestSource = if (!incomingIsPlaceholder && incoming.sourceApp.isNotBlank()) incoming.sourceApp else prev.sourceApp
@@ -874,38 +875,85 @@ object OfflineYouTubeHistoryManager {
         incoming: List<YouTubeWatchEntry>,
     ): List<YouTubeWatchEntry> {
         val byKey = LinkedHashMap<String, YouTubeWatchEntry>()
+        val metaKeyToCanonical = HashMap<String, String>()
+
         fun keyOf(e: YouTubeWatchEntry): String =
             if (e.videoId.isNotBlank()) "vid:${e.videoId}" else "meta:${e.titleLower}|${e.channelLower}"
 
+        fun metaKeyOf(e: YouTubeWatchEntry): String = "meta:${e.titleLower}|${e.channelLower}"
+
+        fun mergeTwo(prev: YouTubeWatchEntry, inc: YouTubeWatchEntry): YouTubeWatchEntry {
+            val prevPlaceholder = prev.title.startsWith("YouTube Video (")
+            val incPlaceholder = inc.title.startsWith("YouTube Video (")
+            val bestTitle = when {
+                !prevPlaceholder && prev.title.isNotBlank() -> prev.title
+                !incPlaceholder && inc.title.isNotBlank() -> inc.title
+                else -> prev.title.ifBlank { inc.title }
+            }
+            val bestVid = prev.videoId.ifBlank { inc.videoId }
+            val bestChannel = prev.channel.ifBlank { inc.channel }
+            val bestUrl = when {
+                bestVid.isNotBlank() -> "https://www.youtube.com/watch?v=$bestVid"
+                prev.url.isNotBlank() -> prev.url
+                else -> inc.url
+            }
+            return prev.copy(
+                id = buildStableId(bestVid, bestTitle, bestChannel),
+                videoId = bestVid,
+                title = bestTitle,
+                channel = bestChannel,
+                url = bestUrl,
+                watchedAtMs = maxOf(prev.watchedAtMs, inc.watchedAtMs),
+                durationMs = maxOf(prev.durationMs, inc.durationMs),
+                positionMs = if (prev.watchedAtMs >= inc.watchedAtMs) prev.positionMs else inc.positionMs,
+                watchCount = maxOf(prev.watchCount, inc.watchCount),
+                sourceApp = prev.sourceApp.ifBlank { inc.sourceApp },
+                thumbnailPath = prev.thumbnailPath.ifBlank { inc.thumbnailPath },
+            )
+        }
+
         for (e in existing) {
-            byKey[keyOf(e)] = e
+            val k = keyOf(e)
+            byKey[k] = e
+            if (e.titleLower.isNotEmpty()) {
+                metaKeyToCanonical[metaKeyOf(e)] = k
+            }
         }
         for (inc in incoming) {
-            val k = keyOf(inc)
-            val prev = byKey[k]
-            if (prev == null) {
-                byKey[k] = inc
-            } else {
-                val prevPlaceholder = prev.title.startsWith("YouTube Video (")
-                val incPlaceholder = inc.title.startsWith("YouTube Video (")
-                val bestTitle = when {
-                    !prevPlaceholder && prev.title.isNotBlank() -> prev.title
-                    !incPlaceholder && inc.title.isNotBlank() -> inc.title
-                    else -> prev.title.ifBlank { inc.title }
+            val directKey = keyOf(inc)
+            val mKey = metaKeyOf(inc)
+            val existingByDirect = byKey[directKey]
+            val existingMetaCanonical = if (inc.titleLower.isNotEmpty()) metaKeyToCanonical[mKey] else null
+            val existingByMeta = existingMetaCanonical?.let { byKey[it] }
+
+            when {
+                existingByDirect != null -> {
+                    val merged = mergeTwo(existingByDirect, inc)
+                    byKey[directKey] = merged
+                    if (existingMetaCanonical != null && existingMetaCanonical != directKey) {
+                        byKey.remove(existingMetaCanonical)
+                    }
+                    if (merged.titleLower.isNotEmpty()) {
+                        metaKeyToCanonical[metaKeyOf(merged)] = directKey
+                    }
                 }
-                byKey[k] = prev.copy(
-                    id = buildStableId(prev.videoId.ifBlank { inc.videoId }, bestTitle, prev.channel.ifBlank { inc.channel }),
-                    videoId = prev.videoId.ifBlank { inc.videoId },
-                    title = bestTitle,
-                    channel = prev.channel.ifBlank { inc.channel },
-                    url = prev.url.ifBlank { inc.url },
-                    watchedAtMs = maxOf(prev.watchedAtMs, inc.watchedAtMs),
-                    durationMs = maxOf(prev.durationMs, inc.durationMs),
-                    positionMs = if (prev.watchedAtMs >= inc.watchedAtMs) prev.positionMs else inc.positionMs,
-                    watchCount = maxOf(prev.watchCount, inc.watchCount),
-                    sourceApp = prev.sourceApp.ifBlank { inc.sourceApp },
-                    thumbnailPath = prev.thumbnailPath.ifBlank { inc.thumbnailPath },
-                )
+                existingByMeta != null -> {
+                    val merged = mergeTwo(existingByMeta, inc)
+                    val nextKey = keyOf(merged)
+                    if (existingMetaCanonical != null && existingMetaCanonical != nextKey) {
+                        byKey.remove(existingMetaCanonical)
+                    }
+                    byKey[nextKey] = merged
+                    if (merged.titleLower.isNotEmpty()) {
+                        metaKeyToCanonical[metaKeyOf(merged)] = nextKey
+                    }
+                }
+                else -> {
+                    byKey[directKey] = inc
+                    if (inc.titleLower.isNotEmpty()) {
+                        metaKeyToCanonical[mKey] = directKey
+                    }
+                }
             }
         }
         return byKey.values
@@ -1204,11 +1252,41 @@ object OfflineYouTubeHistoryManager {
         )
     }
 
+    private val TAKEOUT_HTML_DATE_REGEX = Regex(
+        "([A-Z][a-z]{2}\\s+\\d{1,2},\\s+\\d{4}(?:,\\s*\\d{1,2}:\\d{2}(?::\\d{2})?\\s*(?:AM|PM)?(?:\\s*[A-Z]{2,5})?)?|" +
+            "\\d{1,2}\\s+[A-Z][a-z]{2}\\s+\\d{4}(?:,\\s*\\d{1,2}:\\d{2}(?::\\d{2})?(?:\\s*[A-Z]{2,5})?)?)"
+    )
+
+    private fun parseTakeoutHtmlDateMs(snippet: String): Long {
+        val m = TAKEOUT_HTML_DATE_REGEX.find(snippet) ?: return 0L
+        val raw = m.groupValues[1].replace('\u202F', ' ').replace('\u00A0', ' ').trim()
+        // Strip trailing timezone abbreviations like "NPT" or "UTC" that SimpleDateFormat may reject
+        val withoutTz = raw.replace(Regex("\\s+[A-Z]{2,5}$"), "").trim()
+        val formats = listOf(
+            "MMM d, yyyy, h:mm:ss a",
+            "MMM d, yyyy, h:mm a",
+            "MMM d, yyyy, HH:mm:ss",
+            "MMM d, yyyy",
+            "d MMM yyyy, HH:mm:ss",
+            "d MMM yyyy, HH:mm",
+            "d MMM yyyy",
+        )
+        for (pattern in formats) {
+            val parsed = runCatching {
+                SimpleDateFormat(pattern, Locale.US).apply {
+                    isLenient = false
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }.parse(withoutTz)?.time
+            }.getOrNull()
+            if (parsed != null && parsed > 0L) return parsed
+        }
+        return 0L
+    }
+
     private fun parseTakeoutHtml(html: String, sourceHint: String): List<YouTubeWatchEntry> {
         val out = ArrayList<YouTubeWatchEntry>()
         val anchors = HTML_ANCHOR_REGEX.findAll(html).toList()
         var idx = 0
-        val baseNow = System.currentTimeMillis()
         while (idx < anchors.size && out.size < MAX_STORED_ENTRIES) {
             val m = anchors[idx]
             val href = decodeHtmlEntities(m.groupValues[1])
@@ -1216,6 +1294,7 @@ object OfflineYouTubeHistoryManager {
             if (vid != null) {
                 val title = cleanVideoTitle(decodeHtmlEntities(HTML_TAG_REGEX.replace(m.groupValues[2], "")))
                 var channel = ""
+                var tailStart = m.range.last + 1
                 if (idx + 1 < anchors.size) {
                     val nextHref = anchors[idx + 1].groupValues[1]
                     if (nextHref.contains("/channel/", ignoreCase = true) ||
@@ -1224,9 +1303,14 @@ object OfflineYouTubeHistoryManager {
                         nextHref.contains("/user/", ignoreCase = true)
                     ) {
                         channel = decodeHtmlEntities(HTML_TAG_REGEX.replace(anchors[idx + 1].groupValues[2], "")).trim()
+                        tailStart = anchors[idx + 1].range.last + 1
                         idx++
                     }
                 }
+                val nextAnchorStart = if (idx + 1 < anchors.size) anchors[idx + 1].range.first else html.length
+                val divEnd = html.indexOf("</div>", tailStart, ignoreCase = true).takeIf { it in tailStart..nextAnchorStart } ?: nextAnchorStart
+                val trailingText = decodeHtmlEntities(HTML_TAG_REGEX.replace(html.substring(tailStart, divEnd.coerceAtMost(tailStart + 180)), " "))
+                val parsedDateMs = parseTakeoutHtmlDateMs(trailingText)
                 if (title.isNotBlank() && title.lowercase() !in IGNORED_TITLES) {
                     out.add(
                         YouTubeWatchEntry(
@@ -1235,7 +1319,7 @@ object OfflineYouTubeHistoryManager {
                             title = title,
                             channel = channel,
                             url = "https://www.youtube.com/watch?v=$vid",
-                            watchedAtMs = baseNow - out.size * 1000L,
+                            watchedAtMs = parsedDateMs,
                             sourceApp = sourceHint,
                         )
                     )
@@ -1319,6 +1403,12 @@ object OfflineYouTubeHistoryManager {
         root.put("watchHistory", arr)
         return root.toString(2)
     }
+
+    /**
+     * Peeks an already-decoded thumbnail in RAM without touching disk (safe on the UI thread).
+     */
+    fun peekLocalThumbnail(path: String): Bitmap? =
+        if (path.isBlank()) null else thumbBitmapCache.get(path)
 
     /**
      * Loads a locally cached offline thumbnail bitmap (zero network access).

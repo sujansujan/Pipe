@@ -21,3 +21,8 @@ captures/
 
 # Downloaded zip archives (if placed inside the repo folder)
 *.zip
+
+# Release signing keystores & local signing credentials
+*.jks
+*.keystore
+keystore.properties

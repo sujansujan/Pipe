@@ -58,8 +58,13 @@ object PipeCalculator {
                 formattedValue = formatted,
                 isValid = true,
             )
-        } catch (_: ArithmeticException) {
-            CalcResult(rawExpression, "", "", isValid = false, errorMessage = "cannot divide by 0")
+        } catch (e: ArithmeticException) {
+            val msg = if (e.message?.contains("zero", ignoreCase = true) == true) {
+                "cannot divide by 0"
+            } else {
+                "number out of range"
+            }
+            CalcResult(rawExpression, "", "", isValid = false, errorMessage = msg)
         } catch (_: Exception) {
             CalcResult(rawExpression, "", "", isValid = false, errorMessage = "invalid expression")
         }
@@ -144,19 +149,19 @@ object PipeCalculator {
             return if (displayOp == '−') "$expr−" else expr
         }
         if (isOperatorChar(last)) {
-            // Allow negative sign after × or ÷ (e.g. 5 × −2)
+            // Allow negative sign after ×, ÷, or ^ (e.g. 5 × −2)
             if (displayOp == '−' && (last == '×' || last == '*' || last == '÷' || last == '/' || last == '^')) {
                 return "$expr−"
             }
-            // If we already have `×−` and user taps `+`, strip both trailing operators
+            // Strip trailing operators (e.g. `×−` + `+` -> `+`), never placing a binary operator right after `(`
             var trimmed = expr
             while (trimmed.isNotEmpty() && isOperatorChar(trimmed.last())) {
                 trimmed = trimmed.dropLast(1)
             }
-            return if (trimmed.isEmpty()) {
-                if (displayOp == '−') "−" else ""
-            } else {
-                "$trimmed$displayOp"
+            return when {
+                trimmed.isEmpty() -> if (displayOp == '−') "−" else ""
+                trimmed.last() == '(' -> if (displayOp == '−') "$trimmed−" else trimmed
+                else -> "$trimmed$displayOp"
             }
         }
         if (last == '.') {
@@ -307,7 +312,7 @@ object PipeCalculator {
         }
 
         private fun parseTerm(): TermResult {
-            val first = parsePower()
+            val first = parseUnary()
             var value = first.value
             var standalonePercent = first.isStandalonePercent
 
@@ -316,7 +321,7 @@ object PipeCalculator {
                 when {
                     next == '*' || next == '/' -> {
                         pos++
-                        val right = parsePower().value
+                        val right = parseUnary().value
                         value = if (next == '*') {
                             value.multiply(right, MC)
                         } else {
@@ -327,7 +332,7 @@ object PipeCalculator {
                     }
                     // Implicit multiplication: `2(3+4)`, `(2+3)(4+5)`, `(2+3)4`, `50%(200)`
                     next == '(' -> {
-                        val right = parsePower().value
+                        val right = parseUnary().value
                         value = value.multiply(right, MC)
                         standalonePercent = false
                     }
@@ -335,20 +340,6 @@ object PipeCalculator {
                 }
             }
             return TermResult(value, standalonePercent)
-        }
-
-        private fun parsePower(): TermResult {
-            val base = parseUnary()
-            if (peek() == '^') {
-                pos++
-                val exp = parsePower().value
-                val baseD = base.value.toDouble()
-                val expD = exp.toDouble()
-                val powRes = baseD.pow(expD)
-                if (powRes.isNaN() || powRes.isInfinite()) throw ArithmeticException("Overflow")
-                return TermResult(BigDecimal(powRes.toString(), MC), isStandalonePercent = false)
-            }
-            return base
         }
 
         private fun parseUnary(): TermResult {
@@ -362,7 +353,31 @@ object PipeCalculator {
                 val inner = parseUnary()
                 return TermResult(inner.value.negate(), inner.isStandalonePercent)
             }
-            return parsePostfix()
+            return parsePower()
+        }
+
+        private fun parsePower(): TermResult {
+            val base = parsePostfix()
+            if (peek() == '^') {
+                pos++
+                val exp = parseUnary().value
+                val strippedExp = exp.stripTrailingZeros()
+                if (strippedExp.scale() <= 0) {
+                    val expLong = runCatching { strippedExp.longValueExact() }.getOrNull()
+                    if (expLong != null && expLong in -999L..999L) {
+                        if (base.value.compareTo(BigDecimal.ZERO) == 0 && expLong < 0L) {
+                            throw ArithmeticException("Division by zero")
+                        }
+                        return TermResult(base.value.pow(expLong.toInt(), MC), isStandalonePercent = false)
+                    }
+                }
+                val baseD = base.value.toDouble()
+                val expD = exp.toDouble()
+                val powRes = baseD.pow(expD)
+                if (powRes.isNaN() || powRes.isInfinite()) throw ArithmeticException("Overflow")
+                return TermResult(BigDecimal(powRes.toString(), MC), isStandalonePercent = false)
+            }
+            return base
         }
 
         private fun parsePostfix(): TermResult {

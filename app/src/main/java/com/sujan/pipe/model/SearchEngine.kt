@@ -399,6 +399,7 @@ data class FullBackupBundle(
     val excludedFolders: List<String> = emptyList(),
     val usageCounts: Map<String, Int> = emptyMap(),
     val universalAliases: List<UniversalAlias> = emptyList(),
+    val whatsAppCountryCode: String? = null,
 )
 
 data class SearchEngine(
@@ -464,8 +465,10 @@ data class FloccusBookmarkItem(
 ) {
     val usageKey: String = "floccus:$id"
     val titleLower: String = title.trim().lowercase()
+    val titleNormalized: String = com.sujan.pipe.domain.FuzzyMatcher.normalizeForSearch(titleLower)
     val urlLower: String = url.trim().lowercase()
     val folderPathLower: String = folderPath.trim().lowercase()
+    val folderPathNormalized: String = com.sujan.pipe.domain.FuzzyMatcher.normalizeForSearch(folderPathLower)
     val hostLower: String = run {
         val afterScheme = urlLower.substringAfter("://", urlLower)
         afterScheme.substringBefore('/').substringBefore('?').removePrefix("www.")
@@ -494,6 +497,7 @@ data class ContactItem(
     val photoUri: String? = null,
 ) {
     val nameLower: String = displayName.trim().lowercase()
+    val nameNormalized: String = com.sujan.pipe.domain.FuzzyMatcher.normalizeForSearch(nameLower)
     val cleanPhone: String = phoneNumber.filter { it.isDigit() }
     val monogram: String = run {
         val parts = displayName.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
@@ -514,7 +518,9 @@ data class LocalFileItem(
     val sizeBytes: Long = 0L,
 ) {
     val nameLower: String = name.trim().lowercase()
+    val nameNormalized: String = com.sujan.pipe.domain.FuzzyMatcher.normalizeForSearch(nameLower)
     val parentLower: String = parentName.trim().lowercase()
+    val parentNormalized: String = com.sujan.pipe.domain.FuzzyMatcher.normalizeForSearch(parentLower)
     val pathLower: String = absolutePath.trim().lowercase()
 
     val isImageFile: Boolean = !isDirectory && (

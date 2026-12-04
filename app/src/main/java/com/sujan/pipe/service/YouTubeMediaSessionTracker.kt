@@ -69,11 +69,15 @@ object YouTubeMediaSessionTracker {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scheduler = Executors.newSingleThreadScheduledExecutor()
+    private val networkExecutor = Executors.newSingleThreadExecutor()
     private val trackedControllers = ConcurrentHashMap<MediaSession.Token, Pair<MediaController, MediaController.Callback>>()
     private val activeSnapshots = ConcurrentHashMap<MediaSession.Token, ActiveVideoSnapshot>()
     private val browserYouTubeHints = ConcurrentHashMap<String, Long>()
     private val lastLoggedPosition = ConcurrentHashMap<String, Long>()
     private val resolvingIds = ConcurrentHashMap.newKeySet<String>()
+
+    private const val MAX_LOGGED_POSITION_ENTRIES = 200
+    private const val BROWSER_HINT_TTL_MS = 5 * 60 * 1000L
 
     private val attachLock = Any()
     private val checkpointLock = Any()
@@ -95,7 +99,58 @@ object YouTubeMediaSessionTracker {
         get() = isListenerRegistered || YouTubeWatchListenerService.isServiceConnected
 
     fun markBrowserYouTubeHint(pkg: String) {
-        browserYouTubeHints[pkg] = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        browserYouTubeHints[pkg] = now
+        if (browserYouTubeHints.size > 32) {
+            browserYouTubeHints.entries.removeIf { now - it.value > BROWSER_HINT_TTL_MS }
+        }
+    }
+
+    /**
+     * Unregisters active session listeners and controller callbacks when the user disables
+     * YouTube watch history tracking.
+     */
+    fun stop() {
+        flushAll()
+        synchronized(attachLock) {
+            val msm = mediaSessionManager
+            val listener = sessionsListener
+            if (msm != null && listener != null) {
+                runCatching { msm.removeOnActiveSessionsChangedListener(listener) }
+            }
+            sessionsListener = null
+            isListenerRegistered = false
+            for ((token, pair) in trackedControllers.entries.toList()) {
+                runCatching { pair.first.unregisterCallback(pair.second) }
+                trackedControllers.remove(token)
+            }
+            activeSnapshots.clear()
+        }
+        synchronized(checkpointLock) {
+            checkpointFuture?.cancel(false)
+            checkpointFuture = null
+        }
+    }
+
+    fun recordNotificationFallback(
+        context: Context,
+        title: String,
+        channel: String,
+        sourceApp: String,
+    ) {
+        val ctx = context.applicationContext
+        runCatching {
+            scheduler.execute {
+                val repo = PipeRepository(ctx)
+                if (!repo.loadYouTubeHistoryEnabled()) return@execute
+                OfflineYouTubeHistoryManager.recordWatch(
+                    context = ctx,
+                    title = title,
+                    channel = channel,
+                    sourceApp = sourceApp,
+                )
+            }
+        }
     }
 
     /**
@@ -401,6 +456,7 @@ object YouTubeMediaSessionTracker {
             return true
         }
         lastLoggedPosition[throttleKey] = estimatedPosMs
+        pruneLoggedPositionsIfNeeded()
 
         val artBitmap = if (isFirstForVideo) {
             metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
@@ -426,7 +482,11 @@ object YouTubeMediaSessionTracker {
                     thumbnailBitmap = artBitmap,
                 )
                 if (saved != null && !saved.hasDirectVideoId && repo.loadYouTubeResolveVideoId()) {
-                    resolveInBackgroundOnce(ctx, token, newSnapshot.identityKey, saved)
+                    runCatching {
+                        networkExecutor.execute {
+                            resolveInBackgroundOnce(ctx, token, newSnapshot.identityKey, saved)
+                        }
+                    }
                 }
             } else {
                 val shouldFlush = isTerminalOrPause || (nowElapsed - lastDiskFlushElapsedMs) >= DISK_FLUSH_INTERVAL_MS
@@ -445,6 +505,12 @@ object YouTubeMediaSessionTracker {
             }
         }
         return true
+    }
+
+    private fun pruneLoggedPositionsIfNeeded() {
+        if (lastLoggedPosition.size <= MAX_LOGGED_POSITION_ENTRIES) return
+        val activeKeys = activeSnapshots.values.map { it.identityKey }.toSet()
+        lastLoggedPosition.keys.removeIf { it !in activeKeys }
     }
 
     private fun resolveInBackgroundOnce(

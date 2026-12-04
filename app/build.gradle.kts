@@ -1,7 +1,28 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+val keystoreProps = Properties().apply {
+    val propsFile = rootProject.file("keystore.properties")
+    if (propsFile.exists()) {
+        propsFile.inputStream().use { load(it) }
+    }
+}
+
+fun signingProp(propKey: String, envKey: String): String? =
+    System.getenv(envKey)?.takeIf { it.isNotBlank() }
+        ?: keystoreProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
+
+val releaseStorePath = signingProp("storeFile", "PIPE_KEYSTORE_PATH")
+val releaseStoreFile = releaseStorePath?.let { rootProject.file(it) }
+val hasReleaseSigning = releaseStoreFile != null &&
+    releaseStoreFile.exists() &&
+    !signingProp("storePassword", "PIPE_STORE_PASSWORD").isNullOrBlank() &&
+    !signingProp("keyAlias", "PIPE_KEY_ALIAS").isNullOrBlank() &&
+    !signingProp("keyPassword", "PIPE_KEY_PASSWORD").isNullOrBlank()
 
 android {
     namespace = "com.sujan.pipe"
@@ -11,34 +32,40 @@ android {
         applicationId = "com.sujan.pipe"
         minSdk = 26
         targetSdk = 34
-        versionCode = 23
-        versionName = "2.10.0"
+        versionCode = 24
+        versionName = "2.10.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
     }
 
     signingConfigs {
-        create("release") {
-            storeFile = file("release-keystore.jks")
-            storePassword = "pipe123456"
-            keyAlias = "pipe_release"
-            keyPassword = "pipe123456"
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = signingProp("storePassword", "PIPE_STORE_PASSWORD")
+                keyAlias = signingProp("keyAlias", "PIPE_KEY_ALIAS")
+                keyPassword = signingProp("keyPassword", "PIPE_KEY_PASSWORD")
+            }
         }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
-            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
         }
         debug {
-            signingConfig = signingConfigs.getByName("release")
+            // Uses standard Android debug signing key (never ships release credentials)
         }
     }
 

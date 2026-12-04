@@ -32,15 +32,32 @@ jobs:
           fi
           chmod +x ./gradlew
 
-      - name: Ensure release keystore exists
+      - name: Configure release signing keystore from secrets (or ephemeral fallback)
+        env:
+          KEYSTORE_B64: ${{ secrets.PIPE_RELEASE_KEYSTORE_BASE64 }}
+          SECRET_STORE_PASS: ${{ secrets.PIPE_STORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.PIPE_KEY_ALIAS }}
+          SECRET_KEY_PASS: ${{ secrets.PIPE_KEY_PASSWORD }}
         run: |
-          if [ ! -f app/release-keystore.jks ]; then
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$SECRET_STORE_PASS" ] && [ -n "$SECRET_KEY_ALIAS" ] && [ -n "$SECRET_KEY_PASS" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/release-keystore.jks"
+            echo "PIPE_KEYSTORE_PATH=$RUNNER_TEMP/release-keystore.jks" >> "$GITHUB_ENV"
+            echo "PIPE_STORE_PASSWORD=$SECRET_STORE_PASS" >> "$GITHUB_ENV"
+            echo "PIPE_KEY_ALIAS=$SECRET_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "PIPE_KEY_PASSWORD=$SECRET_KEY_PASS" >> "$GITHUB_ENV"
+          else
+            echo "::warning::PIPE_RELEASE_KEYSTORE_BASE64 secret not configured; generating ephemeral CI signing key"
+            EPHEMERAL_PASS="$(openssl rand -hex 16)"
             keytool -genkeypair -v \
-              -keystore app/release-keystore.jks \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -alias pipe_release \
-              -storepass pipe123456 -keypass pipe123456 \
-              -dname "CN=Sujan Devkota, OU=Pipe, O=Sujan, L=Kathmandu, S=Bagmati, C=NP"
+              -keystore "$RUNNER_TEMP/ci-ephemeral.jks" \
+              -keyalg RSA -keysize 2048 -validity 365 \
+              -alias pipe_ci \
+              -storepass "$EPHEMERAL_PASS" -keypass "$EPHEMERAL_PASS" \
+              -dname "CN=Pipe CI, OU=CI, O=Pipe, L=Kathmandu, S=Bagmati, C=NP"
+            echo "PIPE_KEYSTORE_PATH=$RUNNER_TEMP/ci-ephemeral.jks" >> "$GITHUB_ENV"
+            echo "PIPE_STORE_PASSWORD=$EPHEMERAL_PASS" >> "$GITHUB_ENV"
+            echo "PIPE_KEY_ALIAS=pipe_ci" >> "$GITHUB_ENV"
+            echo "PIPE_KEY_PASSWORD=$EPHEMERAL_PASS" >> "$GITHUB_ENV"
           fi
 
       - name: Fetch JetBrains Mono font (with bundled fallback)

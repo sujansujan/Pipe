@@ -117,4 +117,21 @@ class PipeCalculatorTest {
         assertTrue(act.isValid)
         assertEquals("220", act.plainValue)
     }
+
+    @Test
+    fun `handles exponent precedence, exact BigDecimal integer powers, overflow message, and paren operator guard`() {
+        assertEquals("-4", PipeCalculator.evaluate("-2^2").plainValue)
+        assertEquals("4", PipeCalculator.evaluate("(-2)^2").plainValue)
+        assertEquals("0.125", PipeCalculator.evaluate("2^-3").plainValue)
+        assertEquals("512", PipeCalculator.evaluate("2^3^2").plainValue)
+        assertEquals("0.001", PipeCalculator.evaluate("0.1^3").plainValue)
+
+        val overflow = PipeCalculator.evaluate("999^99999")
+        assertFalse(overflow.isValid)
+        assertEquals("number out of range", overflow.errorMessage)
+
+        assertEquals("(", PipeCalculator.appendOperator("(−", '×'))
+        assertEquals("(", PipeCalculator.appendOperator("(−", '÷'))
+        assertEquals("(−", PipeCalculator.appendOperator("(−", '−'))
+    }
 }

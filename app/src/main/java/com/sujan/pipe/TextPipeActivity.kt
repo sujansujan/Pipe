@@ -36,7 +36,7 @@ class TextPipeActivity : Activity() {
         val mode = repo.loadExternalTextMode()
 
         if (incomingText.isNotEmpty() && mode == ExternalTextMode.DIRECT_PIPE) {
-            val res = QueryRouter.resolve(incomingText, repo.loadEngines())
+            val res = QueryRouter.resolve(incomingText, repo.loadEngines(), repo.loadPrefixConfig())
             repo.recordResolutionInHistory(incomingText, res)
             if (DeviceIntegrationManager.openUrlExcludingSelf(this, res.targetUrl)) {
                 finish()

@@ -4,13 +4,15 @@
 
     <!--
       Personal Sideloaded Build Permissions (Not restricted by Play Store policy):
-      1. READ_CONTACTS: Live contact fuzzy search (`c kali` -> call, sms, whatsapp, whatsapp business).
-      2. MANAGE_EXTERNAL_STORAGE + READ/WRITE_EXTERNAL_STORAGE: Full file & folder fuzzy search, bookmarking, and external dictionary file loading.
-      3. QUERY_ALL_PACKAGES + REQUEST_DELETE_PACKAGES: Detect installed browsers & native apps and allow direct app uninstallation.
-      4. SET_ALARM: Start countdown timers (`timer 12m`) and set system alarms (`alarm 06:30`) with zero UI friction.
-      5. Zero android.permission.INTERNET (100% offline local privacy).
+      1. INTERNET: Domain favicon caching (Google/DuckDuckGo favicon endpoints) and optional YouTube video ID resolution.
+      2. READ_CONTACTS + WRITE_CONTACTS: Live contact fuzzy search (`c kali` -> call, sms, whatsapp, whatsapp business) and quick contact save.
+      3. MANAGE_EXTERNAL_STORAGE + READ/WRITE_EXTERNAL_STORAGE: Full file & folder fuzzy search, bookmarking, Floccus sync, and external dictionary loading.
+      4. QUERY_ALL_PACKAGES + REQUEST_DELETE_PACKAGES: Detect installed browsers & native apps and allow direct app uninstallation.
+      5. SET_ALARM: Start countdown timers (`timer 12m`) and set system alarms (`alarm 06:30`) with zero UI friction.
+      6. POST_NOTIFICATIONS + FOREGROUND_SERVICE_SPECIAL_USE: Keep passive local YouTube watch history monitor alive on aggressive OEMs.
     -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.WRITE_CONTACTS" />
     <uses-permission

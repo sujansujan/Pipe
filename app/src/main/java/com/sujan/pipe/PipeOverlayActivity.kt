@@ -51,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -126,7 +127,15 @@ class PipeOverlayActivity : ComponentActivity() {
         const val EXTRA_OPEN_QUICK_ADD = "com.sujan.pipe.EXTRA_OPEN_QUICK_ADD"
     }
 
+    private data class OverlayLaunchSpec(
+        val query: String,
+        val openCalcMode: Boolean,
+        val openQuickAdd: Boolean,
+        val nonce: Long = System.nanoTime(),
+    )
+
     private val repository by lazy { PipeRepository(applicationContext) }
+    private var launchSpec by mutableStateOf(OverlayLaunchSpec("", false, false, 0L))
 
     override fun onCreate(savedInstanceState: Bundle?) {
         overridePendingTransition(0, 0)
@@ -134,6 +143,12 @@ class PipeOverlayActivity : ComponentActivity() {
 
         val initialOpenCalc = intent?.getBooleanExtra(EXTRA_OPEN_CALC_MODE, false) == true
         val initialOpenQuickAdd = intent?.getBooleanExtra(EXTRA_OPEN_QUICK_ADD, false) == true
+        val initialText = extractPrefill(intent)
+        launchSpec = OverlayLaunchSpec(
+            query = initialText,
+            openCalcMode = initialOpenCalc,
+            openQuickAdd = initialOpenQuickAdd,
+        )
 
         val dimAmount = repository.loadOverlayDimAmount()
         window?.let { w ->
@@ -150,7 +165,6 @@ class PipeOverlayActivity : ComponentActivity() {
             }
         }
 
-        val initialText = extractPrefill(intent)
         val engines = repository.loadEngines()
         val bookmarks = repository.loadBookmarks()
         val prefixes = repository.loadPrefixConfig()
@@ -170,19 +184,22 @@ class PipeOverlayActivity : ComponentActivity() {
         val showScopeBadge = repository.loadShowSearchBoxScopeBadge()
         val showMenuBtn = repository.loadShowSearchBoxMenuBtn()
         val whatsAppFlavor = repository.loadWhatsAppFlavor()
+        val whatsAppCountryCode = repository.loadWhatsAppCountryCode()
         val autoLaunchExactAlias = repository.loadAutoLaunchExactAlias()
         val floccusUnifiedSearch = repository.loadFloccusUnifiedSearch()
 
         setContent {
+            val spec = launchSpec
             PipeTheme(
                 mode = resolvedMode,
                 palette = palette,
                 configureSystemBars = false,
             ) {
                 SleekRaycastOverlay(
-                    initialQuery = initialText,
-                    initialOpenCalcMode = initialOpenCalc,
-                    initialOpenQuickAdd = initialOpenQuickAdd,
+                    launchNonce = spec.nonce,
+                    initialQuery = spec.query,
+                    initialOpenCalcMode = spec.openCalcMode,
+                    initialOpenQuickAdd = spec.openQuickAdd,
                     engines = engines,
                     bookmarks = bookmarks,
                     prefixes = prefixes,
@@ -198,6 +215,7 @@ class PipeOverlayActivity : ComponentActivity() {
                     showScopeBadge = showScopeBadge,
                     showMenuBtn = showMenuBtn,
                     whatsAppFlavor = whatsAppFlavor,
+                    whatsAppCountryCode = whatsAppCountryCode,
                     autoLaunchExactAlias = autoLaunchExactAlias,
                     initialCachedContacts = DeviceIntegrationManager.peekMemoryContacts(),
                     initialCachedFiles = DeviceIntegrationManager.peekMemoryStorageFiles(),
@@ -224,7 +242,9 @@ class PipeOverlayActivity : ComponentActivity() {
                         }
                     },
                     onDeleteYouTubeWatch = { entry ->
-                        OfflineYouTubeHistoryManager.deleteEntry(applicationContext, entry.id).size
+                        withContext(Dispatchers.IO) {
+                            OfflineYouTubeHistoryManager.deleteEntry(applicationContext, entry.id).size
+                        }
                     },
                     onOpenYouTubeWatch = { entry, resume ->
                         if (entry.hasDirectVideoId) {
@@ -324,12 +344,12 @@ class PipeOverlayActivity : ComponentActivity() {
                     },
                     onWhatsAppContact = { contact ->
                         repository.incrementUsage("contact:${contact.cleanPhone}")
-                        val digits = QueryRouter.normalizeWhatsAppPhone(contact.phoneNumber)
+                        val digits = QueryRouter.normalizeWhatsAppPhone(contact.phoneNumber, whatsAppCountryCode)
                         if (DeviceIntegrationManager.whatsAppContact(this, digits, "com.whatsapp")) finish()
                     },
                     onWhatsAppBusinessContact = { contact ->
                         repository.incrementUsage("contact:${contact.cleanPhone}")
-                        val digits = QueryRouter.normalizeWhatsAppPhone(contact.phoneNumber)
+                        val digits = QueryRouter.normalizeWhatsAppPhone(contact.phoneNumber, whatsAppCountryCode)
                         if (DeviceIntegrationManager.whatsAppContact(this, digits, "com.whatsapp.w4b")) finish()
                     },
                     onDialNumber = { phone ->
@@ -339,11 +359,11 @@ class PipeOverlayActivity : ComponentActivity() {
                         if (DeviceIntegrationManager.smsContact(this, phone)) finish()
                     },
                     onWhatsAppNumber = { phone ->
-                        val digits = QueryRouter.normalizeWhatsAppPhone(phone)
+                        val digits = QueryRouter.normalizeWhatsAppPhone(phone, whatsAppCountryCode)
                         if (DeviceIntegrationManager.whatsAppContact(this, digits, "com.whatsapp")) finish()
                     },
                     onWhatsAppBusinessNumber = { phone ->
-                        val digits = QueryRouter.normalizeWhatsAppPhone(phone)
+                        val digits = QueryRouter.normalizeWhatsAppPhone(phone, whatsAppCountryCode)
                         if (DeviceIntegrationManager.whatsAppContact(this, digits, "com.whatsapp.w4b")) finish()
                     },
                     onWhatsAppDirectWithMsg = { digits, pkg, msg ->
@@ -382,6 +402,9 @@ class PipeOverlayActivity : ComponentActivity() {
                     onSaveEnginesList = { updated ->
                         repository.saveEngines(updated)
                     },
+                    onSaveHistoryList = { updated ->
+                        repository.saveHistory(updated)
+                    },
                     onOpenFullApp = { currentText ->
                         startActivity(
                             Intent(this, MainActivity::class.java).apply {
@@ -400,7 +423,22 @@ class PipeOverlayActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        recreate()
+        val openCalc = intent.getBooleanExtra(EXTRA_OPEN_CALC_MODE, false)
+        val openQuickAdd = intent.getBooleanExtra(EXTRA_OPEN_QUICK_ADD, false)
+        window?.setSoftInputMode(
+            if (openCalc) {
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            } else {
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            }
+        )
+        launchSpec = OverlayLaunchSpec(
+            query = extractPrefill(intent),
+            openCalcMode = openCalc,
+            openQuickAdd = openQuickAdd,
+        )
     }
 
     override fun onStop() {
@@ -426,6 +464,7 @@ class PipeOverlayActivity : ComponentActivity() {
 
 @Composable
 private fun SleekRaycastOverlay(
+    launchNonce: Long = 0L,
     initialQuery: String,
     initialOpenCalcMode: Boolean = false,
     initialOpenQuickAdd: Boolean = false,
@@ -444,6 +483,7 @@ private fun SleekRaycastOverlay(
     showScopeBadge: Boolean,
     showMenuBtn: Boolean,
     whatsAppFlavor: WhatsAppFlavor = WhatsAppFlavor.BOTH,
+    whatsAppCountryCode: String = "977",
     autoLaunchExactAlias: Boolean = false,
     initialCachedContacts: List<ContactItem> = emptyList(),
     initialCachedFiles: List<LocalFileItem>,
@@ -457,7 +497,7 @@ private fun SleekRaycastOverlay(
     searchDictionaryOnDemand: suspend (String) -> List<DictionaryEntry>,
     searchYouTubeHistoryOnDemand: suspend (String, Int) -> Pair<List<YouTubeWatchEntry>, Int> = { _, _ -> emptyList<YouTubeWatchEntry>() to 0 },
     onOpenYouTubeWatch: (YouTubeWatchEntry, Boolean) -> Unit = { _, _ -> },
-    onDeleteYouTubeWatch: (YouTubeWatchEntry) -> Int = { 0 },
+    onDeleteYouTubeWatch: suspend (YouTubeWatchEntry) -> Int = { 0 },
     onOpenYouTubeSettings: () -> Unit = {},
     loadContacts: suspend () -> List<ContactItem>,
     loadApps: suspend () -> List<InstalledAppItem>,
@@ -488,19 +528,22 @@ private fun SleekRaycastOverlay(
     onSaveNewContact: (String, String) -> Boolean,
     onSaveBookmarksList: (List<PipeBookmark>) -> Unit,
     onSaveEnginesList: (List<SearchEngine>) -> Unit,
+    onSaveHistoryList: (List<SearchHistoryEntry>) -> Unit = {},
     onOpenFullApp: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val c = LocalAscii.current
     val clipboard = LocalClipboardManager.current
+    val coroutineScope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    var input by remember(initialQuery) {
+    var input by remember(launchNonce, initialQuery) {
         mutableStateOf(TextFieldValue(initialQuery, TextRange(initialQuery.length)))
     }
     var activeEngines by remember { mutableStateOf(engines) }
     var activeBookmarks by remember { mutableStateOf(bookmarks) }
+    var activeHistory by remember { mutableStateOf(history) }
     var universalAliases by remember { mutableStateOf(initialUniversalAliases) }
     var aliasEditTarget by remember { mutableStateOf<UniversalAlias?>(null) }
     var aliasEditText by remember { mutableStateOf(TextFieldValue("")) }
@@ -533,11 +576,34 @@ private fun SleekRaycastOverlay(
     var expandedFolderChildren by remember { mutableStateOf<List<LocalFileItem>>(emptyList()) }
     var previewImageFile by remember { mutableStateOf<LocalFileItem?>(null) }
     var clipText by remember { mutableStateOf("") }
-    var isCalcMode by remember { mutableStateOf(initialOpenCalcMode) }
+    var isCalcMode by remember(launchNonce) { mutableStateOf(initialOpenCalcMode) }
     var calcExpression by remember { mutableStateOf("") }
     var calcTape by remember { mutableStateOf<List<com.sujan.pipe.domain.CalcTapeEntry>>(emptyList()) }
     val focusManager = LocalFocusManager.current
     val dictInstalled = initialDictInstalled
+
+    LaunchedEffect(launchNonce) {
+        inlineQuickAdd = if (initialOpenQuickAdd) {
+            PaletteItem.QuickAddAction(
+                kind = QuickAddKind.BOOKMARK,
+                title = "Quick Add",
+                subtitle = "",
+                isReadyToCommit = false,
+            )
+        } else null
+        aliasEditTarget = null
+        errorMsg = null
+        statusMsg = null
+        runCatching {
+            if (initialOpenCalcMode) {
+                focusManager.clearFocus(force = true)
+                keyboardController?.hide()
+            } else {
+                focusRequester.requestFocus()
+                keyboardController?.show()
+            }
+        }
+    }
 
     val enterCalcMode: (String) -> Unit = { seedExpr ->
         inlineQuickAdd = null
@@ -630,7 +696,7 @@ private fun SleekRaycastOverlay(
                     contacts = initialCachedContacts,
                     storageFiles = initialCachedFiles,
                     scopedFolderFiles = emptyList(),
-                    history = history,
+                    history = activeHistory,
                     usageMap = initialUsage,
                     installedApps = initialCachedApps,
                     clipboardText = "",
@@ -638,6 +704,7 @@ private fun SleekRaycastOverlay(
                     dictionaryMatches = emptyList(),
                     isDictionaryInstalled = dictInstalled,
                     whatsAppFlavor = whatsAppFlavor,
+                    whatsAppCountryCode = whatsAppCountryCode,
                     appShortcuts = initialCachedShortcuts,
                     universalAliases = initialUniversalAliases,
                     youtubeHistoryMatches = emptyList(),
@@ -650,10 +717,13 @@ private fun SleekRaycastOverlay(
         )
     }
 
-    LaunchedEffect(input.text, showIdleSuggestions, activeEngines, activeBookmarks, contacts, installedApps, appShortcuts, universalAliases, storageFiles, scopedFiles, history, usageMap, clipText, prefixes, dictionaryMatches, dictInstalled, ytHistoryMatches, ytHistoryTotalCount, floccusBookmarks) {
+    LaunchedEffect(input.text, showIdleSuggestions, activeEngines, activeBookmarks, activeHistory, contacts, installedApps, appShortcuts, universalAliases, storageFiles, scopedFiles, usageMap, clipText, prefixes, dictionaryMatches, dictInstalled, ytHistoryMatches, ytHistoryTotalCount, floccusBookmarks) {
         if (input.text.isBlank() && !showIdleSuggestions) {
             if (results.isNotEmpty()) results = emptyList()
             return@LaunchedEffect
+        }
+        if (storageFiles.size > 2000 && input.text.isNotEmpty()) {
+            delay(30L)
         }
         val computed = withContext(Dispatchers.Default) {
             QueryRouter.buildPaletteResults(
@@ -663,7 +733,7 @@ private fun SleekRaycastOverlay(
                 contacts = contacts,
                 storageFiles = storageFiles,
                 scopedFolderFiles = scopedFiles,
-                history = history,
+                history = activeHistory,
                 usageMap = usageMap,
                 installedApps = installedApps,
                 clipboardText = clipText,
@@ -671,6 +741,7 @@ private fun SleekRaycastOverlay(
                 dictionaryMatches = dictionaryMatches,
                 isDictionaryInstalled = dictInstalled,
                 whatsAppFlavor = whatsAppFlavor,
+                whatsAppCountryCode = whatsAppCountryCode,
                 appShortcuts = appShortcuts,
                 universalAliases = universalAliases,
                 youtubeHistoryMatches = ytHistoryMatches,
@@ -944,7 +1015,13 @@ private fun SleekRaycastOverlay(
                 }
             }
             is PaletteItem.QuickRemoveAction -> {
-                if (item.isBookmark) {
+                if (item.isHistory) {
+                    val updated = activeHistory.filterNot { it.id.toString() == item.targetId }
+                    activeHistory = updated
+                    onSaveHistoryList(updated)
+                    input = TextFieldValue("")
+                    statusMsg = "ok: removed history \"${item.aliasOrKeyword.take(24)}\""
+                } else if (item.isBookmark) {
                     val updated = activeBookmarks.filterNot { it.id == item.targetId }
                     activeBookmarks = updated
                     onSaveBookmarksList(updated)
@@ -1295,13 +1372,16 @@ private fun SleekRaycastOverlay(
                 )
                 Spacer(Modifier.height(4.dp))
 
+                val aliasByTargetKey = remember(universalAliases) {
+                    universalAliases.associateBy { it.targetKey }
+                }
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     itemsIndexed(results, key = { idx, item -> "${idx}_${item.usageKey}" }) { index, item ->
                         val isTop = index == 0
-                        val itemCustomAlias = universalAliases.firstOrNull { it.targetKey == item.usageKey }?.alias
+                        val itemCustomAlias = aliasByTargetKey[item.usageKey]?.alias
                         val aliasTarget = remember(item, universalAliases) {
                             extractAliasTargetInfo(item, universalAliases)
                         }
@@ -1434,10 +1514,12 @@ private fun SleekRaycastOverlay(
                                 onOpenYouTubeWatch(entry, true)
                             },
                             onDeleteYouTubeWatch = { entry ->
-                                val remaining = onDeleteYouTubeWatch(entry)
-                                ytHistoryTotalCount = remaining
                                 ytHistoryMatches = ytHistoryMatches.filterNot { it.id == entry.id }
                                 statusMsg = "ok: removed \"${entry.title.take(24)}\""
+                                coroutineScope.launch {
+                                    val remaining = onDeleteYouTubeWatch(entry)
+                                    ytHistoryTotalCount = remaining
+                                }
                             },
                         )
                     }
@@ -1597,7 +1679,7 @@ private fun SleekOverlayRow(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr [${prefixes.systemSettingsClean}:${sc.alias}] ", style = AsciiType.small, color = if (pressed) c.bg else badgeCol)
+                AsciiText("$ptr [${prefixes.systemSettingsClean}:${sc.alias}] ", style = AsciiType.small, color = badgeCol)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
                     AsciiText(sc.subtitle, style = AsciiType.small, color = c.dim, maxLines = 1)
@@ -1625,7 +1707,7 @@ private fun SleekOverlayRow(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr [${prefixes.appsClean}:${sc.kind.badge}] ", style = AsciiType.small, color = if (pressed) c.bg else badgeCol)
+                AsciiText("$ptr [${prefixes.appsClean}:${sc.kind.badge}] ", style = AsciiType.small, color = badgeCol)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
                     AsciiText(sc.longLabel, style = AsciiType.small, color = c.dim, maxLines = 1)
@@ -1646,7 +1728,7 @@ private fun SleekOverlayRow(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr [${item.primaryMode.badge}] ", style = AsciiType.small, color = if (pressed) c.bg else c.good)
+                AsciiText("$ptr [${item.primaryMode.badge}] ", style = AsciiType.small, color = c.good)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(titleText, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
                     AsciiText(subText, style = AsciiType.small, color = c.dim, maxLines = 1)
@@ -1670,7 +1752,7 @@ private fun SleekOverlayRow(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr [$badge] ", style = AsciiType.small, color = if (pressed) c.bg else c.warn)
+                AsciiText("$ptr [$badge] ", style = AsciiType.small, color = c.warn)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(item.title, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
                     AsciiText(item.subtitle, style = AsciiType.small, color = c.dim, maxLines = 1)
@@ -1705,7 +1787,7 @@ private fun SleekOverlayRow(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr [${prefixes.dictionaryClean}] ", style = AsciiType.small, color = if (pressed) c.bg else c.accent3)
+                AsciiText("$ptr [${prefixes.dictionaryClean}] ", style = AsciiType.small, color = c.accent3)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
                     AsciiText(subText, style = AsciiType.small, color = c.dim, maxLines = 1)
@@ -1756,7 +1838,7 @@ private fun SleekOverlayRow(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr ", style = AsciiType.small, color = if (pressed) c.bg else c.good)
+                AsciiText("$ptr ", style = AsciiType.small, color = c.good)
                 AsciiContactAvatar(contact = contact)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
@@ -1997,7 +2079,7 @@ private fun SleekOverlayRow(
                             maxLines = 1,
                         )
                         if (bm.tags.isNotBlank()) {
-                            AsciiText(text = bm.tags, style = AsciiType.small, color = if (pressed) c.bg else c.accent, maxLines = 1)
+                            AsciiText(text = bm.tags, style = AsciiType.small, color = c.accent, maxLines = 1)
                         }
                     }
                     if (bm.kind == BookmarkKind.FOLDER) {
@@ -2069,7 +2151,7 @@ private fun SleekOverlayRow(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr [${prefixes.appsClean}] ", style = AsciiType.small, color = if (pressed) c.bg else c.accent)
+                AsciiText("$ptr [${prefixes.appsClean}] ", style = AsciiType.small, color = c.accent)
                 AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1, modifier = Modifier.weight(1f))
                 AsciiButton("info", { onAppInfo(app.packageName) }, spokenLabel = "app info for ${app.label}")
                 AsciiButton("unin", { onUninstallApp(app.packageName) }, spokenLabel = "uninstall ${app.label}")
@@ -2124,7 +2206,7 @@ private fun SleekOverlayRow(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr [${item.kind.tag}] ", style = AsciiType.small, color = if (pressed) c.bg else badgeCol)
+                AsciiText("$ptr [${item.kind.tag}] ", style = AsciiType.small, color = badgeCol)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(item.title, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
                     AsciiText(item.subtitle, style = AsciiType.small, color = c.dim, maxLines = 1)
@@ -2148,7 +2230,7 @@ private fun SleekOverlayRow(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr [-rm] ", style = AsciiType.small, color = if (pressed) c.bg else c.error)
+                AsciiText("$ptr [-rm] ", style = AsciiType.small, color = c.error)
                 AsciiText(item.displayTitle, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1, modifier = Modifier.weight(1f))
                 AsciiButton("del", onExecute, primary = isTop)
             }

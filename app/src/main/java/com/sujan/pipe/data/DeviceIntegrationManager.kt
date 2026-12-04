@@ -39,6 +39,8 @@ object DeviceIntegrationManager {
     private const val WORK_HOURLY_INDEX_NAME = "pipe_hourly_file_index_work"
     private const val ONE_HOUR_MS = 60 * 60 * 1000L
 
+    private val indexWriteLock = Any()
+
     @Volatile
     private var memoryFileIndex: List<LocalFileItem>? = null
 
@@ -90,28 +92,33 @@ object DeviceIntegrationManager {
         context: Context,
         bookmarks: List<PipeBookmark>,
     ): List<LocalFileItem> {
-        val fresh = scanStorageFiles(context, bookmarks, scopedFolderPath = null)
-        memoryFileIndex = fresh
-        runCatching {
-            val tmpFile = File(context.filesDir, "$FILE_INDEX_CACHE_NAME.tmp")
-            val finalFile = File(context.filesDir, FILE_INDEX_CACHE_NAME)
-            tmpFile.bufferedWriter(Charsets.UTF_8).use { writer ->
-                for (item in fresh) {
-                    val safeName = item.name.replace('\t', ' ').replace('\n', ' ')
-                    val safePath = item.absolutePath.replace('\t', ' ').replace('\n', ' ')
-                    val safeParent = item.parentName.replace('\t', ' ').replace('\n', ' ')
-                    val dirFlag = if (item.isDirectory) "1" else "0"
-                    writer.write("$safeName\t$safePath\t$dirFlag\t$safeParent\t${item.sizeBytes}\n")
+        synchronized(indexWriteLock) {
+            val fresh = scanStorageFiles(context, bookmarks, scopedFolderPath = null)
+            memoryFileIndex = fresh
+            runCatching {
+                val tmpFile = File(context.filesDir, "$FILE_INDEX_CACHE_NAME.tmp")
+                val finalFile = File(context.filesDir, FILE_INDEX_CACHE_NAME)
+                tmpFile.bufferedWriter(Charsets.UTF_8).use { writer ->
+                    for (item in fresh) {
+                        val safeName = item.name.replace('\t', ' ').replace('\n', ' ')
+                        val safePath = item.absolutePath.replace('\t', ' ').replace('\n', ' ')
+                        val safeParent = item.parentName.replace('\t', ' ').replace('\n', ' ')
+                        val dirFlag = if (item.isDirectory) "1" else "0"
+                        writer.write("$safeName\t$safePath\t$dirFlag\t$safeParent\t${item.sizeBytes}\n")
+                    }
                 }
+                if (!tmpFile.renameTo(finalFile)) {
+                    tmpFile.copyTo(finalFile, overwrite = true)
+                    tmpFile.delete()
+                }
+                PipeRepository(context).saveLastIndexedMetadata(
+                    timestampMs = System.currentTimeMillis(),
+                    fileCount = fresh.count { !it.isDirectory },
+                    folderCount = fresh.count { it.isDirectory },
+                )
             }
-            tmpFile.renameTo(finalFile)
-            PipeRepository(context).saveLastIndexedMetadata(
-                timestampMs = System.currentTimeMillis(),
-                fileCount = fresh.count { !it.isDirectory },
-                folderCount = fresh.count { it.isDirectory },
-            )
+            return fresh
         }
-        return fresh
     }
 
     fun isIndexStale(context: Context): Boolean {
@@ -817,7 +824,8 @@ object DeviceIntegrationManager {
     }
 
     fun loadImageThumbnail(path: String, targetPx: Int = 96): android.graphics.Bitmap? {
-        thumbnailCache.get(path)?.let { return it }
+        val cacheKey = "$path#$targetPx"
+        thumbnailCache.get(cacheKey)?.let { return it }
         return runCatching {
             val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
             android.graphics.BitmapFactory.decodeFile(path, bounds)
@@ -829,7 +837,7 @@ object DeviceIntegrationManager {
             val opts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
             val bmp = android.graphics.BitmapFactory.decodeFile(path, opts)
             if (bmp != null) {
-                thumbnailCache.put(path, bmp)
+                thumbnailCache.put(cacheKey, bmp)
             }
             bmp
         }.getOrNull()
@@ -1011,7 +1019,12 @@ object DeviceIntegrationManager {
             }.getOrDefault(false)
             if (ok) return true
         }
-        return openUrlExcludingSelf(context, "https://wa.me/$normalizedDigits")
+        val waMeUrl = if (prefillText.isNotBlank()) {
+            "https://wa.me/$normalizedDigits?text=${Uri.encode(prefillText)}"
+        } else {
+            "https://wa.me/$normalizedDigits"
+        }
+        return openUrlExcludingSelf(context, waMeUrl)
     }
 
     /**
@@ -1157,25 +1170,40 @@ object DeviceIntegrationManager {
     }
 
     private fun openDirectory(context: Context, dir: File): Boolean {
-        // Relax StrictMode VmPolicy so passing `file:///storage/emulated/0/...` to MiXplorer works directly
+        // Temporarily relax StrictMode VmPolicy so passing `file:///storage/emulated/0/...` to MiXplorer works directly
+        val previousVmPolicy = runCatching { StrictMode.getVmPolicy() }.getOrNull()
         runCatching {
             StrictMode.setVmPolicy(StrictMode.VmPolicy.Builder().build())
         }
+        try {
+            val directFileUri = Uri.fromFile(dir)
+            val folderMimes = listOf(
+                "resource/folder",
+                "vnd.android.cursor.dir/file",
+                "vnd.android.document/directory",
+            )
 
-        val directFileUri = Uri.fromFile(dir)
-        val folderMimes = listOf(
-            "resource/folder",
-            "vnd.android.cursor.dir/file",
-            "vnd.android.document/directory",
-        )
+            // 1. Try known file managers (MiXplorer Silver, MiXplorer, Solid Explorer, X-plore, Material Files) with real `file://` URI
+            for (pkg in DIRECT_FILE_URI_MANAGERS) {
+                for (mime in folderMimes) {
+                    val launched = runCatching {
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(directFileUri, mime)
+                            setPackage(pkg)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
+                        true
+                    }.getOrDefault(false)
+                    if (launched) return true
+                }
+            }
 
-        // 1. Try known file managers (MiXplorer Silver, MiXplorer, Solid Explorer, X-plore, Material Files) with real `file://` URI
-        for (pkg in DIRECT_FILE_URI_MANAGERS) {
+            // 2. Try any installed app that resolves `file://` + `"resource/folder"`
             for (mime in folderMimes) {
                 val launched = runCatching {
                     val intent = Intent(Intent.ACTION_VIEW).apply {
                         setDataAndType(directFileUri, mime)
-                        setPackage(pkg)
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
                     context.startActivity(intent)
@@ -1183,52 +1211,43 @@ object DeviceIntegrationManager {
                 }.getOrDefault(false)
                 if (launched) return true
             }
-        }
 
-        // 2. Try any installed app that resolves `file://` + `"resource/folder"`
-        for (mime in folderMimes) {
-            val launched = runCatching {
-                val intent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(directFileUri, mime)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(intent)
-                true
-            }.getOrDefault(false)
-            if (launched) return true
-        }
+            // 3. Build official Android ExternalStorageProvider DocumentsContract URI (`primary:Download`, etc.)
+            val externalRoot = Environment.getExternalStorageDirectory().absolutePath
+            val relPath = if (dir.absolutePath.startsWith(externalRoot)) {
+                dir.absolutePath.removePrefix(externalRoot).trimStart('/')
+            } else {
+                ""
+            }
+            val docId = if (relPath.isEmpty()) "primary:" else "primary:$relPath"
+            val docUri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", docId)
 
-        // 3. Build official Android ExternalStorageProvider DocumentsContract URI (`primary:Download`, etc.)
-        val externalRoot = Environment.getExternalStorageDirectory().absolutePath
-        val relPath = if (dir.absolutePath.startsWith(externalRoot)) {
-            dir.absolutePath.removePrefix(externalRoot).trimStart('/')
-        } else {
-            ""
-        }
-        val docId = if (relPath.isEmpty()) "primary:" else "primary:$relPath"
-        val docUri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", docId)
+            for (pkg in DOCUMENTS_UI_PACKAGES) {
+                val launched = runCatching {
+                    val intent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR)
+                        setPackage(pkg)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(intent)
+                    true
+                }.getOrDefault(false)
+                if (launched) return true
+            }
 
-        for (pkg in DOCUMENTS_UI_PACKAGES) {
-            val launched = runCatching {
+            return runCatching {
                 val intent = Intent(Intent.ACTION_VIEW).apply {
                     setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR)
-                    setPackage(pkg)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
                 context.startActivity(intent)
                 true
             }.getOrDefault(false)
-            if (launched) return true
-        }
-
-        return runCatching {
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } finally {
+            if (previousVmPolicy != null) {
+                runCatching { StrictMode.setVmPolicy(previousVmPolicy) }
             }
-            context.startActivity(intent)
-            true
-        }.getOrDefault(false)
+        }
     }
 }
 

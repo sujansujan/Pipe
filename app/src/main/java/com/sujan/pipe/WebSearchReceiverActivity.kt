@@ -28,12 +28,13 @@ class WebSearchReceiverActivity : Activity() {
         val repo = PipeRepository(applicationContext)
         val engines = repo.loadEngines()
         val bookmarks = repo.loadBookmarks()
+        val prefixes = repo.loadPrefixConfig()
 
         val rawQuery = extractIncomingSearchQuery(intent)
 
         if (!rawQuery.isNullOrBlank()) {
             // Check if the query is an exact bookmark alias first (e.g. `dl`)
-            val cmd = QueryRouter.parsePromptCommand(rawQuery, bookmarks)
+            val cmd = QueryRouter.parsePromptCommand(rawQuery, bookmarks, engines, prefixes)
             val exactBm = cmd.exactBookmark
             if (exactBm != null) {
                 val opened = if (exactBm.kind == BookmarkKind.LINK) {
@@ -48,7 +49,7 @@ class WebSearchReceiverActivity : Activity() {
             }
 
             // Otherwise resolve via search engine keyword router
-            val resolution = QueryRouter.resolve(rawQuery, engines)
+            val resolution = QueryRouter.resolve(rawQuery, engines, prefixes)
             repo.recordResolutionInHistory(rawQuery, resolution)
             if (DeviceIntegrationManager.openUrlExcludingSelf(this, resolution.targetUrl)) {
                 finish()

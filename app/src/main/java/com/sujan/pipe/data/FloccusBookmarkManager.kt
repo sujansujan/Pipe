@@ -2,6 +2,8 @@ package com.sujan.pipe.data
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.util.Log
 import com.sujan.pipe.domain.FuzzyMatcher
 import com.sujan.pipe.model.FloccusBookmarkItem
@@ -143,24 +145,33 @@ object FloccusBookmarkManager {
                     }
                 }
             } else {
-                // SAF content:// URI
+                // SAF content:// URI — check Document lastModified & size so external updates auto-reload
                 val uri = runCatching { Uri.parse(sourcePath) }.getOrNull()
-                if (uri != null && (forceReload || memoryCache == null)) {
-                    val parsed = runCatching {
-                        appCtx.contentResolver.openInputStream(uri)?.use { stream ->
-                            val raw = stream.readBytes().toString(StandardCharsets.UTF_8)
-                            parseBookmarkFileContent(raw)
+                if (uri != null) {
+                    val safMeta = querySafMetadata(appCtx, uri)
+                    val safChanged = safMeta != null && (
+                        safMeta.first != cachedLastModified || safMeta.second != cachedFileLength
+                    )
+                    if (forceReload || memoryCache == null || cachedFilePath != sourcePath || safChanged) {
+                        val parsed = runCatching {
+                            appCtx.contentResolver.openInputStream(uri)?.use { stream ->
+                                stream.bufferedReader(StandardCharsets.UTF_8).use { r ->
+                                    parseBookmarkFileContent(r.readText())
+                                }
+                            }
+                        }.getOrNull()
+                        if (parsed != null) {
+                            memoryCache = parsed
+                            cachedFilePath = sourcePath
+                            cachedLastModified = safMeta?.first ?: System.currentTimeMillis()
+                            cachedFileLength = safMeta?.second ?: parsed.size.toLong()
+                            writeCacheFileLocked(getCacheFile(appCtx), parsed)
+                            repo.saveFloccusLastSyncedMs(System.currentTimeMillis())
+                            Log.d(TAG, "Synced ${parsed.size} Floccus bookmarks from SAF URI")
+                            return parsed
                         }
-                    }.getOrNull()
-                    if (parsed != null) {
-                        memoryCache = parsed
-                        cachedFilePath = sourcePath
-                        cachedLastModified = System.currentTimeMillis()
-                        cachedFileLength = parsed.size.toLong()
-                        writeCacheFileLocked(getCacheFile(appCtx), parsed)
-                        repo.saveFloccusLastSyncedMs(System.currentTimeMillis())
-                        Log.d(TAG, "Synced ${parsed.size} Floccus bookmarks from SAF URI")
-                        return parsed
+                    } else {
+                        return memoryCache!!
                     }
                 }
             }
@@ -227,6 +238,7 @@ object FloccusBookmarkManager {
         val label = resolvedLocalFile?.name
             ?: displayNameHint.ifBlank { uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "bookmarks.xbel" }
 
+        val safMeta = querySafMetadata(appCtx, uri)
         val repo = PipeRepository(appCtx)
         synchronized(syncLock) {
             repo.saveFloccusSourcePath(effectivePath)
@@ -234,8 +246,8 @@ object FloccusBookmarkManager {
             repo.saveFloccusLastSyncedMs(System.currentTimeMillis())
             memoryCache = parsed
             cachedFilePath = effectivePath
-            cachedLastModified = resolvedLocalFile?.lastModified() ?: System.currentTimeMillis()
-            cachedFileLength = resolvedLocalFile?.length() ?: parsed.size.toLong()
+            cachedLastModified = resolvedLocalFile?.lastModified() ?: safMeta?.first ?: System.currentTimeMillis()
+            cachedFileLength = resolvedLocalFile?.length() ?: safMeta?.second ?: parsed.size.toLong()
             writeCacheFileLocked(getCacheFile(appCtx), parsed)
         }
         return parsed
@@ -256,6 +268,22 @@ object FloccusBookmarkManager {
         }
     }
 
+    private fun querySafMetadata(context: Context, uri: Uri): Pair<Long, Long>? = runCatching {
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+            OpenableColumns.SIZE,
+        )
+        context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val mtimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                val mtime = if (mtimeIdx >= 0 && !cursor.isNull(mtimeIdx)) cursor.getLong(mtimeIdx) else -1L
+                val size = if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) cursor.getLong(sizeIdx) else -1L
+                if (mtime > 0L || size > 0L) (mtime to size) else null
+            } else null
+        }
+    }.getOrNull()
+
     private fun tryResolvePrimaryFile(uri: Uri): File? {
         val last = uri.lastPathSegment ?: return null
         if (last.startsWith("primary:")) {
@@ -272,14 +300,20 @@ object FloccusBookmarkManager {
     fun scoreFloccusBookmark(rawQuery: String, item: FloccusBookmarkItem): Int {
         val clean = rawQuery.trim().lowercase().removePrefix("#")
         if (clean.isEmpty()) return 180
-        val titleScore = FuzzyMatcher.scorePreLowered(clean, item.titleLower)
-        val hostScore = if (item.hostLower.isNotEmpty()) FuzzyMatcher.scorePreLowered(clean, item.hostLower) else 0
+        val normQ = FuzzyMatcher.normalizeForSearch(clean)
+        val titleScore = FuzzyMatcher.scorePreLowered(clean, item.titleLower, preNormQ = normQ, preNormC = item.titleNormalized)
+        val hostScore = if (item.hostLower.isNotEmpty()) FuzzyMatcher.scorePreLowered(clean, item.hostLower, preNormQ = normQ) else 0
         val folderScore = if (item.folderPathLower.isNotEmpty()) {
-            val fs = FuzzyMatcher.scorePreLowered(clean, item.folderPathLower)
+            val fs = FuzzyMatcher.scorePreLowered(clean, item.folderPathLower, preNormQ = normQ, preNormC = item.folderPathNormalized)
             if (fs > 0) (fs - 60).coerceAtLeast(1) else 0
         } else 0
         val combinedScore = if (clean.indexOf(' ') >= 0 && item.folderPathLower.isNotEmpty()) {
-            FuzzyMatcher.scorePreLowered(clean, "${item.folderPathLower} ${item.titleLower}")
+            FuzzyMatcher.scorePreLowered(
+                clean,
+                "${item.folderPathLower} ${item.titleLower}",
+                preNormQ = normQ,
+                preNormC = "${item.folderPathNormalized} ${item.titleNormalized}".trim(),
+            )
         } else 0
         val urlScore = if (titleScore == 0 && hostScore == 0 && folderScore == 0 && item.urlLower.contains(clean)) 420 else 0
         return maxOf(titleScore, hostScore, folderScore, combinedScore, urlScore)
@@ -303,12 +337,25 @@ object FloccusBookmarkManager {
 
     private val XML_COMMENT_REGEX = Regex("<!--.*?-->", setOf(RegexOption.DOT_MATCHES_ALL))
     private val XML_DOCTYPE_REGEX = Regex("<!DOCTYPE[^>]*>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-    private val XML_TOKEN_REGEX = Regex(
-        "<(/?)(folder|bookmark|title)\\b([^>]*)>(?:([^<]*)</title>)?",
-        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
-    )
     private val ATTR_HREF_REGEX = Regex("href\\s*=\\s*\"([^\"]+)\"|href\\s*=\\s*'([^']+)'", RegexOption.IGNORE_CASE)
     private val ATTR_ID_REGEX = Regex("\\bid\\s*=\\s*\"([^\"]+)\"|\\bid\\s*=\\s*'([^']+)'", RegexOption.IGNORE_CASE)
+
+    private fun findTagEnd(xml: String, ltIndex: Int): Int {
+        var inSingle = false
+        var inDouble = false
+        var i = ltIndex + 1
+        val len = xml.length
+        while (i < len) {
+            val ch = xml[i]
+            when {
+                ch == '"' && !inSingle -> inDouble = !inDouble
+                ch == '\'' && !inDouble -> inSingle = !inSingle
+                ch == '>' && !inSingle && !inDouble -> return i
+            }
+            i++
+        }
+        return -1
+    }
 
     /**
      * Pure Kotlin streaming XBEL 1.0 parser (immune to Floccus's `<!--- ... -->` comments and external DTDs).
@@ -329,7 +376,7 @@ object FloccusBookmarkManager {
         while (pos < len) {
             val lt = cleaned.indexOf('<', pos)
             if (lt < 0) break
-            val gt = cleaned.indexOf('>', lt + 1)
+            val gt = findTagEnd(cleaned, lt)
             if (gt < 0) break
 
             val tagBody = cleaned.substring(lt + 1, gt).trim()
@@ -395,7 +442,12 @@ object FloccusBookmarkManager {
                     if (!isClosing && !isSelfClosing) {
                         val closeIdx = cleaned.indexOf("</title>", pos, ignoreCase = true)
                         if (closeIdx >= pos) {
-                            val titleText = decodeEntities(cleaned.substring(pos, closeIdx)).trim()
+                            val rawTitle = cleaned.substring(pos, closeIdx).trim()
+                            val titleText = if (rawTitle.startsWith("<![CDATA[") && rawTitle.endsWith("]]>")) {
+                                rawTitle.removePrefix("<![CDATA[").removeSuffix("]]>").trim()
+                            } else {
+                                decodeEntities(rawTitle).trim()
+                            }
                             pos = closeIdx + 8
                             if (inBookmark) {
                                 currentBmTitle = titleText

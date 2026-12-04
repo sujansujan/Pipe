@@ -56,7 +56,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         handleIncomingIntent(intent)
-        refreshDeviceDataAsync()
 
         setContent {
             val state by viewModel.uiState.collectAsState()
@@ -146,12 +145,15 @@ class MainActivity : ComponentActivity() {
                 contract = ActivityResultContracts.CreateDocument("application/json"),
             ) { uri: Uri? ->
                 if (uri != null) {
-                    runCatching {
-                        contentResolver.openOutputStream(uri)?.use {
-                            it.write(viewModel.exportJsonString().toByteArray(Charsets.UTF_8))
-                        }
-                        viewModel.setJsonStatusMessage("ok: exported full v2 backup to json file")
-                    }.onFailure { viewModel.setJsonStatusMessage("! failed to write json file") }
+                    val jsonBytes = viewModel.exportJsonString().toByteArray(Charsets.UTF_8)
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        runCatching {
+                            contentResolver.openOutputStream(uri)?.use {
+                                it.write(jsonBytes)
+                            }
+                            viewModel.setJsonStatusMessage("ok: exported full v2 backup to json file")
+                        }.onFailure { viewModel.setJsonStatusMessage("! failed to write json file") }
+                    }
                 }
             }
 
@@ -159,12 +161,16 @@ class MainActivity : ComponentActivity() {
                 contract = ActivityResultContracts.OpenDocument(),
             ) { uri: Uri? ->
                 if (uri != null) {
-                    runCatching {
-                        val content = contentResolver.openInputStream(uri)?.use {
-                            it.readBytes().toString(Charsets.UTF_8)
-                        }.orEmpty()
-                        viewModel.importJsonString(content)?.let(viewModel::setJsonStatusMessage)
-                    }.onFailure { viewModel.setJsonStatusMessage("! failed to read json file") }
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        runCatching {
+                            val content = contentResolver.openInputStream(uri)?.use {
+                                it.readBytes().toString(Charsets.UTF_8)
+                            }.orEmpty()
+                            withContext(Dispatchers.Main) {
+                                viewModel.importJsonString(content)?.let(viewModel::setJsonStatusMessage)
+                            }
+                        }.onFailure { viewModel.setJsonStatusMessage("! failed to read json file") }
+                    }
                 }
             }
 
@@ -255,11 +261,11 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                         is com.sujan.pipe.domain.PaletteItem.ClipboardAction -> {
-                            handleClipboardAction(top, clipboard::setText)
+                            handleClipboardAction(top, state.whatsAppCountryCode, clipboard::setText)
                         }
                         is com.sujan.pipe.domain.PaletteItem.BookmarkAction -> {
                             viewModel.recordItemUsage(top.usageKey)
-                            handleOpenBookmark(top.bookmark)
+                            handleOpenBookmark(top.bookmark, legacyFilesPermLauncher::launch)
                         }
                         is com.sujan.pipe.domain.PaletteItem.FloccusBookmarkAction -> {
                             if (top.isSetupPrompt || top.bookmark == null) {
@@ -278,11 +284,11 @@ class MainActivity : ComponentActivity() {
                             viewModel.recordItemUsage(top.usageKey)
                             when (top.preferredAction) {
                                 com.sujan.pipe.model.ContactQuickAction.WHATSAPP -> {
-                                    val digits = QueryRouter.normalizeWhatsAppPhone(top.contact.phoneNumber)
+                                    val digits = QueryRouter.normalizeWhatsAppPhone(top.contact.phoneNumber, state.whatsAppCountryCode)
                                     DeviceIntegrationManager.whatsAppContact(this, digits, "com.whatsapp")
                                 }
                                 com.sujan.pipe.model.ContactQuickAction.WHATSAPP_BUSINESS -> {
-                                    val digits = QueryRouter.normalizeWhatsAppPhone(top.contact.phoneNumber)
+                                    val digits = QueryRouter.normalizeWhatsAppPhone(top.contact.phoneNumber, state.whatsAppCountryCode)
                                     DeviceIntegrationManager.whatsAppContact(this, digits, "com.whatsapp.w4b")
                                 }
                                 com.sujan.pipe.model.ContactQuickAction.SMS ->
@@ -345,6 +351,13 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 },
+                onSubmitEngineAction = { item ->
+                    viewModel.recordItemUsage(item.usageKey)
+                    val raw = if (item.query.isNotEmpty()) "${item.engine.keyword} ${item.query}" else item.engine.keyword
+                    viewModel.submitSearch(overrideInput = raw, onOpenUrl = { url ->
+                        DeviceIntegrationManager.openUrlExcludingSelf(this, url)
+                    })
+                },
                 onOpenDirectUrl = { url ->
                     viewModel.recordItemUsage("url:$url")
                     DeviceIntegrationManager.openUrlExcludingSelf(this, url)
@@ -404,7 +417,11 @@ class MainActivity : ComponentActivity() {
                 },
                 onYouTubeHistoryEnabledChange = { enabled ->
                     viewModel.setYouTubeHistoryEnabled(enabled)
-                    if (enabled) YouTubeMediaSessionTracker.start(applicationContext)
+                    if (enabled) {
+                        YouTubeMediaSessionTracker.start(applicationContext)
+                    } else {
+                        YouTubeMediaSessionTracker.stop()
+                    }
                     YouTubeWatchKeepAliveService.syncRunningState(applicationContext)
                 },
                 onYouTubeSaveThumbnailsChange = viewModel::setYouTubeSaveThumbnails,
@@ -452,9 +469,9 @@ class MainActivity : ComponentActivity() {
                     viewModel.setJsonStatusMessage("ok: unlinked Floccus bookmarks file")
                 },
                 onExecuteClipboardAction = { action ->
-                    handleClipboardAction(action, clipboard::setText)
+                    handleClipboardAction(action, state.whatsAppCountryCode, clipboard::setText)
                 },
-                onOpenBookmark = { bm -> viewModel.recordItemUsage("bm:${bm.id}"); handleOpenBookmark(bm) },
+                onOpenBookmark = { bm -> viewModel.recordItemUsage("bm:${bm.id}"); handleOpenBookmark(bm, legacyFilesPermLauncher::launch) },
                 onOpenLocalFile = { fileItem ->
                     viewModel.recordItemUsage("file:${fileItem.absolutePath}")
                     if (!DeviceIntegrationManager.openLocalFileOrFolder(this, fileItem.absolutePath)) {
@@ -488,12 +505,12 @@ class MainActivity : ComponentActivity() {
                 onSmsContact = { c -> viewModel.recordItemUsage("contact:${c.phoneNumber.filter { it.isDigit() }}"); DeviceIntegrationManager.smsContact(this, c.phoneNumber) },
                 onWhatsAppContact = { c ->
                     viewModel.recordItemUsage("contact:${c.phoneNumber.filter { it.isDigit() }}")
-                    val digits = QueryRouter.normalizeWhatsAppPhone(c.phoneNumber)
+                    val digits = QueryRouter.normalizeWhatsAppPhone(c.phoneNumber, state.whatsAppCountryCode)
                     DeviceIntegrationManager.whatsAppContact(this, digits, "com.whatsapp")
                 },
                 onWhatsAppBusinessContact = { c ->
                     viewModel.recordItemUsage("contact:${c.phoneNumber.filter { it.isDigit() }}")
-                    val digits = QueryRouter.normalizeWhatsAppPhone(c.phoneNumber)
+                    val digits = QueryRouter.normalizeWhatsAppPhone(c.phoneNumber, state.whatsAppCountryCode)
                     DeviceIntegrationManager.whatsAppContact(this, digits, "com.whatsapp.w4b")
                 },
                 onQuickSaveContact = { name, phone ->
@@ -510,8 +527,8 @@ class MainActivity : ComponentActivity() {
                 onQuickSavePipe = { kw, name, url, editingId ->
                     viewModel.quickSavePipe(kw, name, url, editingId)
                 },
-                onQuickRemoveItem = { isBm, id ->
-                    viewModel.quickRemoveById(isBm, id)
+                onQuickRemoveItem = { isBm, id, isHist ->
+                    viewModel.quickRemoveById(isBm, id, isHist)
                 },
                 onRequestContactsPermission = {
                     contactsPermLauncher.launch(
@@ -585,6 +602,7 @@ class MainActivity : ComponentActivity() {
                 onRebuildIndexNow = { refreshDeviceDataAsync(forceRebuild = true) },
                 onPreferredBrowserChange = viewModel::setPreferredBrowserPackage,
                 onWhatsAppFlavorChange = viewModel::setWhatsAppFlavor,
+                onWhatsAppCountryCodeChange = viewModel::setWhatsAppCountryCode,
                 onAddExcludedFolder = { folder ->
                     viewModel.addExcludedFolder(folder)
                     refreshDeviceDataAsync(forceRebuild = true)
@@ -628,6 +646,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleClipboardAction(
         action: com.sujan.pipe.domain.PaletteItem.ClipboardAction,
+        whatsAppCountryCode: String,
         copyToClipboard: (AnnotatedString) -> Unit,
     ) {
         when (action.kind) {
@@ -647,11 +666,11 @@ class MainActivity : ComponentActivity() {
             }
             ClipActionKind.CALL_NUMBER -> DeviceIntegrationManager.dialContact(this, action.payloadText)
             ClipActionKind.WA_NUMBER -> {
-                val digits = QueryRouter.normalizeWhatsAppPhone(action.payloadText)
+                val digits = QueryRouter.normalizeWhatsAppPhone(action.payloadText, whatsAppCountryCode)
                 DeviceIntegrationManager.whatsAppContact(this, digits, "com.whatsapp")
             }
             ClipActionKind.WAB_NUMBER -> {
-                val digits = QueryRouter.normalizeWhatsAppPhone(action.payloadText)
+                val digits = QueryRouter.normalizeWhatsAppPhone(action.payloadText, whatsAppCountryCode)
                 DeviceIntegrationManager.whatsAppContact(this, digits, "com.whatsapp.w4b")
             }
             ClipActionKind.SAVE_CONTACT -> {
@@ -1003,12 +1022,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun handleOpenBookmark(bm: PipeBookmark) {
+    private fun handleOpenBookmark(bm: PipeBookmark, onLegacyStorageRequest: (String) -> Unit) {
         if (bm.kind == BookmarkKind.LINK) {
             DeviceIntegrationManager.openUrlExcludingSelf(this, bm.target)
         } else {
             if (!DeviceIntegrationManager.hasAllFilesPermission(this)) {
-                requestStoragePermission {}
+                requestStoragePermission(onLegacyStorageRequest)
                 return
             }
             DeviceIntegrationManager.openLocalFileOrFolder(this, bm.target)

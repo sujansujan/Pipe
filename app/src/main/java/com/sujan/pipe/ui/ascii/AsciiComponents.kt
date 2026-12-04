@@ -857,8 +857,6 @@ fun AsciiTextField(
     trailingControl: (@Composable () -> Unit)? = null,
 ) {
     val c = LocalAscii.current
-    var isFocused by remember { mutableStateOf(false) }
-    val caret = rememberBlinkingCaret(active = isFocused)
     val cleanLabel = label?.lowercase(Locale.US)?.trim()?.removeSuffix(":")
     val prefixStr = when {
         !cleanLabel.isNullOrEmpty() -> "$cleanLabel: "
@@ -885,29 +883,16 @@ fun AsciiTextField(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                val annotatedValue = buildAnnotatedString {
-                    if (value.text.isEmpty() && !isFocused && placeholder.isNotEmpty()) {
-                        withStyle(SpanStyle(color = c.dim)) {
-                            append(placeholder.lowercase(Locale.US))
-                        }
-                    } else {
-                        withStyle(SpanStyle(color = c.fg)) {
-                            append(value.text)
-                        }
-                        if (isFocused) {
-                            withStyle(SpanStyle(color = c.pink, fontWeight = FontWeight.Bold)) {
-                                append(caret)
-                            }
-                        }
-                    }
+                if (value.text.isEmpty() && placeholder.isNotEmpty()) {
+                    AsciiText(
+                        text = placeholder.lowercase(Locale.US),
+                        style = AsciiType.body,
+                        color = c.dim,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.clearAndSetSemantics {},
+                    )
                 }
-                AsciiText(
-                    text = annotatedValue,
-                    style = AsciiType.body,
-                    maxLines = 1,
-                    softWrap = false,
-                    modifier = Modifier.clearAndSetSemantics {},
-                )
                 val fMod = if (focusRequester != null) {
                     Modifier.fillMaxWidth().focusRequester(focusRequester)
                 } else {
@@ -917,10 +902,9 @@ fun AsciiTextField(
                     value = value,
                     onValueChange = onValueChange,
                     modifier = fMod
-                        .onFocusChanged { isFocused = it.isFocused }
                         .semantics { contentDescription = cleanLabel ?: "input" },
-                    textStyle = AsciiType.body.copy(color = Color.Transparent),
-                    cursorBrush = SolidColor(Color.Transparent),
+                    textStyle = AsciiType.body.copy(color = c.fg),
+                    cursorBrush = SolidColor(c.pink),
                     singleLine = true,
                     keyboardOptions = keyboardOptions,
                     keyboardActions = keyboardActions,

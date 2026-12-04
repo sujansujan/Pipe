@@ -11,7 +11,6 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.sujan.pipe.data.OfflineYouTubeHistoryManager
-import com.sujan.pipe.data.PipeRepository
 
 /**
  * Android `NotificationListenerService` endpoint that grants `MediaSessionManager` access
@@ -74,11 +73,9 @@ class YouTubeWatchListenerService : NotificationListenerService() {
                 forceBrowserYt = looksLikeBrowserYouTube,
             )
         } else if (title.isNotBlank()) {
-            val repo = PipeRepository(applicationContext)
-            if (!repo.loadYouTubeHistoryEnabled()) return
             val source = friendlyAppLabel(pkg)
             val fallbackChannel = text.takeIf { !it.contains("youtube.com", ignoreCase = true) }.orEmpty()
-            OfflineYouTubeHistoryManager.recordWatch(
+            YouTubeMediaSessionTracker.recordNotificationFallback(
                 context = applicationContext,
                 title = title,
                 channel = fallbackChannel,

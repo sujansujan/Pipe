@@ -21,6 +21,8 @@ import com.sujan.pipe.model.SearchHistoryEntry
 import com.sujan.pipe.model.SystemSettingShortcut
 import com.sujan.pipe.model.WhatsAppFlavor
 import com.sujan.pipe.model.YouTubeWatchEntry
+import org.json.JSONArray
+import org.json.JSONObject
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -51,7 +53,12 @@ object FuzzyMatcher {
         return sb.toString().trim()
     }
 
-    fun scorePreLowered(q: String, c: String): Int {
+    fun scorePreLowered(
+        q: String,
+        c: String,
+        preNormQ: String? = null,
+        preNormC: String? = null,
+    ): Int {
         if (q.isEmpty()) return 1
         if (c.isEmpty()) return 0
 
@@ -64,8 +71,8 @@ object FuzzyMatcher {
         val subIdx = c.indexOf(q)
         if (subIdx >= 0) return 680 - subIdx.coerceAtMost(60)
 
-        val normQ = normalizeForSearch(q)
-        val normC = normalizeForSearch(c)
+        val normQ = preNormQ ?: normalizeForSearch(q)
+        val normC = preNormC ?: normalizeForSearch(c)
         if (normQ.isNotEmpty() && normC.isNotEmpty()) {
             if (normC == normQ) return 960
             if (normC.startsWith(normQ)) return 870 - (normC.length - normQ.length).coerceAtMost(70)
@@ -238,15 +245,15 @@ object FuzzyMatcher {
         return (140 + bonus + compactness - startPenalty).coerceAtLeast(1)
     }
 
-    fun scoreContact(rawQuery: String, item: ContactItem): Int {
+    fun scoreContact(rawQuery: String, item: ContactItem, preNormQ: String? = null): Int {
         val clean = rawQuery.trim().lowercase()
         if (clean.isEmpty()) return 100
-        val nameScore = scorePreLowered(clean, item.nameLower)
+        val nameScore = scorePreLowered(clean, item.nameLower, preNormQ = preNormQ, preNormC = item.nameNormalized)
         val qDigits = clean.filter { it.isDigit() }
         val phoneScore = if (qDigits.isNotEmpty()) {
             maxOf(
-                scorePreLowered(qDigits, item.cleanPhone),
-                scorePreLowered(clean, item.phoneNumber.lowercase()),
+                scorePreLowered(qDigits, item.cleanPhone, preNormQ = qDigits, preNormC = item.cleanPhone),
+                scorePreLowered(clean, item.phoneNumber.lowercase(), preNormQ = preNormQ),
             )
         } else 0
         return maxOf(nameScore, phoneScore)
@@ -296,13 +303,23 @@ object FuzzyMatcher {
             .map { it.first }
     }
 
-    fun scoreFileItemPreLowered(cleanLowerQuery: String, item: LocalFileItem): Int {
+    fun scoreFileItemPreLowered(
+        cleanLowerQuery: String,
+        item: LocalFileItem,
+        preNormQ: String? = null,
+    ): Int {
         if (cleanLowerQuery.isEmpty()) return if (item.isDirectory) 220 else 100
-        val nameScore = scorePreLowered(cleanLowerQuery, item.nameLower)
-        val parentScore = scorePreLowered(cleanLowerQuery, item.parentLower)
+        val normQ = preNormQ ?: normalizeForSearch(cleanLowerQuery)
+        val nameScore = scorePreLowered(cleanLowerQuery, item.nameLower, preNormQ = normQ, preNormC = item.nameNormalized)
+        val parentScore = scorePreLowered(cleanLowerQuery, item.parentLower, preNormQ = normQ, preNormC = item.parentNormalized)
         val effectiveParentScore = if (parentScore >= 600) (parentScore - 80).coerceAtLeast(150) else 0
         val combinedScore = if (cleanLowerQuery.indexOf(' ') >= 0 || cleanLowerQuery.indexOf('/') >= 0) {
-            scorePreLowered(cleanLowerQuery, "${item.parentLower}/${item.nameLower}")
+            scorePreLowered(
+                cleanLowerQuery,
+                "${item.parentLower}/${item.nameLower}",
+                preNormQ = normQ,
+                preNormC = "${item.parentNormalized} ${item.nameNormalized}".trim(),
+            )
         } else 0
         val best = maxOf(nameScore, effectiveParentScore, combinedScore)
         if (best <= 0) return 0
@@ -1078,6 +1095,7 @@ object QueryRouter {
         dictionaryMatches: List<DictionaryEntry> = emptyList(),
         isDictionaryInstalled: Boolean = false,
         whatsAppFlavor: WhatsAppFlavor = WhatsAppFlavor.BOTH,
+        whatsAppCountryCode: String = "977",
         youtubeHistoryMatches: List<YouTubeWatchEntry> = emptyList(),
         youtubeHistoryTotalCount: Int = 0,
         isYouTubeListenerEnabled: Boolean = false,
@@ -1085,6 +1103,8 @@ object QueryRouter {
         includeFloccusInUnified: Boolean = true,
     ): List<PaletteItem> {
         val cmd = parsePromptCommand(rawInput, bookmarks, engines, prefixes)
+        val filterQueryLower = cmd.filterQuery.trim().lowercase()
+        val filterQueryNorm = FuzzyMatcher.normalizeForSearch(filterQueryLower)
         val aliasByTargetKey = universalAliases.associate { it.targetKey to it.aliasLower }
         fun usageOf(key: String): Int = usageMap[key] ?: 0
         fun usageBonus(key: String): Int = (usageMap[key] ?: 0) * 35
@@ -1220,7 +1240,7 @@ object QueryRouter {
                 out.take(MAX_PALETTE_RESULTS)
             }
 
-            PromptIntentMode.CLIPBOARD_ONLY -> buildClipboardAndTextSuggestions(cmd.filterQuery, clipboardText)
+            PromptIntentMode.CLIPBOARD_ONLY -> buildClipboardAndTextSuggestions(cmd.filterQuery, clipboardText, whatsAppCountryCode)
 
             PromptIntentMode.SYSTEM_SETTINGS_ONLY -> {
                 val q = cmd.filterQuery.trim()
@@ -1248,7 +1268,7 @@ object QueryRouter {
                 val parsed = parseDirectPhoneInput(effectiveInput)
                 if (parsed != null) {
                     val (rawPhone, msg) = parsed
-                    val normDigits = normalizeWhatsAppPhone(rawPhone)
+                    val normDigits = normalizeWhatsAppPhone(rawPhone, whatsAppCountryCode)
                     val preferBiz = cmd.directNumberMode == DirectNumberPrimaryMode.WHATSAPP_BUSINESS ||
                         (cmd.directNumberMode == DirectNumberPrimaryMode.WHATSAPP_PERSONAL && q.isEmpty() && whatsAppFlavor == WhatsAppFlavor.BUSINESS)
                     val firstWa = if (preferBiz) DirectNumberPrimaryMode.WHATSAPP_BUSINESS else DirectNumberPrimaryMode.WHATSAPP_PERSONAL
@@ -1376,7 +1396,7 @@ object QueryRouter {
                 contacts.mapNotNull { c ->
                     val uKey = "contact:${c.cleanPhone}"
                     val uCount = usageOf(uKey)
-                    val fScore = maxOf(FuzzyMatcher.scoreContact(q, c), customAliasScore(uKey, q))
+                    val fScore = maxOf(FuzzyMatcher.scoreContact(q, c, preNormQ = filterQueryNorm), customAliasScore(uKey, q))
                     if (fScore > 0) {
                         PaletteItem.ContactAction(
                             contact = c,
@@ -1431,7 +1451,7 @@ object QueryRouter {
                 storageFiles.mapNotNull { f ->
                     val uKey = "file:${f.absolutePath}"
                     val uCount = usageOf(uKey)
-                    val fScore = maxOf(FuzzyMatcher.scoreFileItemPreLowered(q, f), customAliasScore(uKey, q))
+                    val fScore = maxOf(FuzzyMatcher.scoreFileItemPreLowered(q, f, preNormQ = filterQueryNorm), customAliasScore(uKey, q))
                     if (fScore > 0) {
                         PaletteItem.FileAction(f, uKey, fScore * 10 + usageBonus(uKey), uCount)
                     } else null
@@ -1446,7 +1466,7 @@ object QueryRouter {
                 storageFiles.asSequence().filter { it.isDirectory }.mapNotNull { f ->
                     val uKey = "file:${f.absolutePath}"
                     val uCount = usageOf(uKey)
-                    val fScore = if (q.isEmpty()) 200 else FuzzyMatcher.scoreFileItemPreLowered(q, f)
+                    val fScore = if (q.isEmpty()) 200 else FuzzyMatcher.scoreFileItemPreLowered(q, f, preNormQ = filterQueryNorm)
                     if (fScore > 0) {
                         PaletteItem.FileAction(f, uKey, fScore * 10 + usageBonus(uKey), uCount)
                     } else null
@@ -1595,7 +1615,7 @@ object QueryRouter {
                     val fScore = if (q.isEmpty()) {
                         if (f.isDirectory) 220 else 100
                     } else {
-                        FuzzyMatcher.scoreFileItemPreLowered(q, f)
+                        FuzzyMatcher.scoreFileItemPreLowered(q, f, preNormQ = filterQueryNorm)
                     }
                     if (fScore > 0) {
                         PaletteItem.FileAction(f, uKey, fScore * 10 + usageBonus(uKey), uCount)
@@ -1751,7 +1771,7 @@ object QueryRouter {
                     val directPhone = if (directUrl == null) parseDirectPhoneInput(q) else null
                     if (directPhone != null) {
                         val (rawPhone, msg) = directPhone
-                        val normDigits = normalizeWhatsAppPhone(rawPhone)
+                        val normDigits = normalizeWhatsAppPhone(rawPhone, whatsAppCountryCode)
                         val preferBiz = whatsAppFlavor == WhatsAppFlavor.BUSINESS
                         val primaryWa = if (preferBiz) DirectNumberPrimaryMode.WHATSAPP_BUSINESS else DirectNumberPrimaryMode.WHATSAPP_PERSONAL
                         val secondaryWa = if (preferBiz) DirectNumberPrimaryMode.WHATSAPP_PERSONAL else DirectNumberPrimaryMode.WHATSAPP_BUSINESS
@@ -1856,7 +1876,7 @@ object QueryRouter {
                     }
                     contacts.forEach { c ->
                         val uKey = "contact:${c.cleanPhone}"
-                        val s = maxOf(FuzzyMatcher.scoreContact(qLower, c), customAliasScore(uKey, qLower))
+                        val s = maxOf(FuzzyMatcher.scoreContact(qLower, c, preNormQ = filterQueryNorm), customAliasScore(uKey, qLower))
                         if (s > 0) {
                             val tieBonus = if (s >= 500) usageBonus(uKey) else 0
                             pool.add(PaletteItem.ContactAction(c, ContactQuickAction.CALL, uKey, s * 10 + 30 + tieBonus, usageOf(uKey)))
@@ -1886,7 +1906,7 @@ object QueryRouter {
                     storageFiles.forEach { f ->
                         if (f.pathLower.trimEnd('/') !in bookmarkedPaths) {
                             val uKey = "file:${f.absolutePath}"
-                            val s = maxOf(FuzzyMatcher.scoreFileItemPreLowered(qLower, f), customAliasScore(uKey, qLower))
+                            val s = maxOf(FuzzyMatcher.scoreFileItemPreLowered(qLower, f, preNormQ = filterQueryNorm), customAliasScore(uKey, qLower))
                             if (s > 0) {
                                 val tieBonus = if (s >= 500) usageBonus(uKey) else 0
                                 pool.add(PaletteItem.FileAction(f, uKey, s * 10 + tieBonus, usageOf(uKey)))
@@ -1922,7 +1942,11 @@ object QueryRouter {
     /**
      * Feature #6: Clipboard Router & Text Tools (`clip` / `txt`).
      */
-    private fun buildClipboardAndTextSuggestions(rawSub: String, clipboardText: String): List<PaletteItem> {
+    private fun buildClipboardAndTextSuggestions(
+        rawSub: String,
+        clipboardText: String,
+        whatsAppCountryCode: String = "977",
+    ): List<PaletteItem> {
         val out = mutableListOf<PaletteItem>()
         val clip = clipboardText.trim()
         val sub = rawSub.trim()
@@ -1990,7 +2014,7 @@ object QueryRouter {
                 PaletteItem.ClipboardAction(
                     kind = ClipActionKind.WA_NUMBER,
                     title = "Message $effectiveText on WhatsApp",
-                    subtitle = "WhatsApp (Personal) -> +${normalizeWhatsAppPhone(effectiveText)}",
+                    subtitle = "WhatsApp (Personal) -> +${normalizeWhatsAppPhone(effectiveText, whatsAppCountryCode)}",
                     payloadText = effectiveText,
                     rankScore = 9720,
                 )
@@ -1999,7 +2023,7 @@ object QueryRouter {
                 PaletteItem.ClipboardAction(
                     kind = ClipActionKind.WAB_NUMBER,
                     title = "Message $effectiveText on WhatsApp Business",
-                    subtitle = "WhatsApp Business -> +${normalizeWhatsAppPhone(effectiveText)}",
+                    subtitle = "WhatsApp Business -> +${normalizeWhatsAppPhone(effectiveText, whatsAppCountryCode)}",
                     payloadText = effectiveText,
                     rankScore = 9700,
                 )
@@ -2321,7 +2345,7 @@ object QueryRouter {
                         isBookmark = false,
                         targetId = h.id.toString(),
                         aliasOrKeyword = h.rawInput,
-                        displayTitle = "Delete History: \\\"${h.rawInput}\\\"",
+                        displayTitle = "Delete History: \"${h.rawInput}\"",
                         isHistory = true,
                     )
                 )
@@ -2435,11 +2459,22 @@ object QueryRouter {
 
     fun normalizeWhatsAppPhone(rawPhone: String, defaultCountryCode: String = "977"): String {
         val digits = rawPhone.filter { it.isDigit() }
-        if (digits.length == 10 && (digits.startsWith("98") || digits.startsWith("97"))) {
-            return "$defaultCountryCode$digits"
+        val cc = defaultCountryCode.filter { it.isDigit() }
+        if (cc.isEmpty()) return digits
+        if (cc == "977") {
+            if (digits.length == 10 && (digits.startsWith("98") || digits.startsWith("97"))) {
+                return "$cc$digits"
+            }
+            if (digits.length == 11 && digits.startsWith("09")) {
+                return "$cc${digits.drop(1)}"
+            }
+            return digits
         }
-        if (digits.length == 11 && digits.startsWith("09")) {
-            return "$defaultCountryCode${digits.drop(1)}"
+        if (digits.length == 10 && !digits.startsWith(cc)) {
+            return "$cc$digits"
+        }
+        if (digits.length == 11 && digits.startsWith("0")) {
+            return "$cc${digits.drop(1)}"
         }
         return digits
     }
@@ -2625,87 +2660,77 @@ object QueryRouter {
     }
 
     /**
-     * Feature #4: Full v2 JSON Backup Exporter (bundles `engines`, `bookmarks`, `prefixes`, `excludedFolders`, and `usageCounts`).
+     * Feature #4: Full v2 JSON Backup Exporter (bundles `engines`, `bookmarks`, `prefixes`,
+     * `excludedFolders`, `usageCounts`, `universalAliases`, and `whatsAppCountryCode`).
      */
     fun exportFullBackupToJson(bundle: FullBackupBundle): String {
-        val sb = StringBuilder("{\n")
-        sb.append("  \"version\": 2,\n")
-        sb.append("  \"engines\": [\n")
-        bundle.engines.forEachIndexed { idx, e ->
-            sb.append("    {\n")
-            sb.append("      \"id\": \"${escapeJson(e.id)}\",\n")
-            sb.append("      \"name\": \"${escapeJson(e.name)}\",\n")
-            sb.append("      \"keyword\": \"${escapeJson(e.keyword.lowercase())}\",\n")
-            sb.append("      \"urlTemplate\": \"${escapeJson(e.urlTemplate)}\",\n")
-            sb.append("      \"glyph\": \"${escapeJson(e.glyph)}\",\n")
-            sb.append("      \"colorRole\": \"${escapeJson(e.colorRole.name)}\",\n")
-            sb.append("      \"isDefault\": ${e.isDefault}\n")
-            sb.append("    }")
-            if (idx < bundle.engines.lastIndex) sb.append(",")
-            sb.append("\n")
+        val root = JSONObject()
+        root.put("version", 2)
+
+        val enginesArr = JSONArray()
+        bundle.engines.forEach { e ->
+            enginesArr.put(engineToJsonObject(e))
         }
-        sb.append("  ],\n")
-        sb.append("  \"bookmarks\": [\n")
-        bundle.bookmarks.forEachIndexed { idx, bm ->
-            sb.append("    {\n")
-            sb.append("      \"id\": \"${escapeJson(bm.id)}\",\n")
-            sb.append("      \"alias\": \"${escapeJson(bm.alias)}\",\n")
-            sb.append("      \"title\": \"${escapeJson(bm.title)}\",\n")
-            sb.append("      \"target\": \"${escapeJson(bm.target)}\",\n")
-            sb.append("      \"kind\": \"${escapeJson(bm.kind.name)}\",\n")
-            sb.append("      \"tags\": \"${escapeJson(bm.tags)}\"\n")
-            sb.append("    }")
-            if (idx < bundle.bookmarks.lastIndex) sb.append(",")
-            sb.append("\n")
+        root.put("engines", enginesArr)
+
+        val bookmarksArr = JSONArray()
+        bundle.bookmarks.forEach { bm ->
+            bookmarksArr.put(
+                JSONObject().apply {
+                    put("id", bm.id)
+                    put("alias", bm.alias)
+                    put("title", bm.title)
+                    put("target", bm.target)
+                    put("kind", bm.kind.name)
+                    put("tags", bm.tags)
+                }
+            )
         }
-        sb.append("  ],\n")
+        root.put("bookmarks", bookmarksArr)
+
         val p = bundle.prefixes ?: PrefixConfig()
-        sb.append("  \"prefixes\": {\n")
-        sb.append("    \"files\": \"${escapeJson(p.filesClean)}\",\n")
-        sb.append("    \"pipes\": \"${escapeJson(p.pipesClean)}\",\n")
-        sb.append("    \"bookmarks\": \"${escapeJson(p.bookmarksClean)}\",\n")
-        sb.append("    \"apps\": \"${escapeJson(p.appsClean)}\",\n")
-        sb.append("    \"history\": \"${escapeJson(p.historyClean)}\",\n")
-        sb.append("    \"contacts\": \"${escapeJson(p.contactsClean)}\",\n")
-        sb.append("    \"dictionary\": \"${escapeJson(p.dictionaryClean)}\",\n")
-        sb.append("    \"clipboard\": \"${escapeJson(p.clipboardClean)}\",\n")
-        sb.append("    \"systemSettings\": \"${escapeJson(p.systemSettingsClean)}\",\n")
-        sb.append("    \"youtubeHistory\": \"${escapeJson(p.youtubeHistoryClean)}\",\n")
-        sb.append("    \"floccus\": \"${escapeJson(p.floccusClean)}\"\n")
-        sb.append("  },\n")
-        sb.append("  \"excludedFolders\": [")
-        bundle.excludedFolders.forEachIndexed { idx, f ->
-            sb.append("\"${escapeJson(f)}\"")
-            if (idx < bundle.excludedFolders.lastIndex) sb.append(", ")
-        }
-        sb.append("],\n")
-        sb.append("  \"usageCounts\": {")
-        val usageEntries = bundle.usageCounts.entries.toList()
-        if (usageEntries.isNotEmpty()) {
-            sb.append("\n")
-            usageEntries.forEachIndexed { idx, (k, v) ->
-                sb.append("    \"${escapeJson(k)}\": $v")
-                if (idx < usageEntries.lastIndex) sb.append(",")
-                sb.append("\n")
+        root.put(
+            "prefixes",
+            JSONObject().apply {
+                put("files", p.filesClean)
+                put("pipes", p.pipesClean)
+                put("bookmarks", p.bookmarksClean)
+                put("apps", p.appsClean)
+                put("history", p.historyClean)
+                put("contacts", p.contactsClean)
+                put("dictionary", p.dictionaryClean)
+                put("clipboard", p.clipboardClean)
+                put("systemSettings", p.systemSettingsClean)
+                put("youtubeHistory", p.youtubeHistoryClean)
+                put("floccus", p.floccusClean)
             }
-            sb.append("  ")
+        )
+
+        val excludedArr = JSONArray()
+        bundle.excludedFolders.forEach { excludedArr.put(it) }
+        root.put("excludedFolders", excludedArr)
+
+        val usageObj = JSONObject()
+        bundle.usageCounts.forEach { (k, v) -> usageObj.put(k, v) }
+        root.put("usageCounts", usageObj)
+
+        val aliasesArr = JSONArray()
+        bundle.universalAliases.forEach { ua ->
+            aliasesArr.put(
+                JSONObject().apply {
+                    put("targetKey", ua.targetKey)
+                    put("alias", ua.aliasLower)
+                    put("label", ua.label)
+                    put("category", ua.category)
+                    put("subtitle", ua.subtitle)
+                }
+            )
         }
-        sb.append("},\n")
-        sb.append("  \"universalAliases\": [\n")
-        bundle.universalAliases.forEachIndexed { idx, ua ->
-            sb.append("    {\n")
-            sb.append("      \"targetKey\": \"${escapeJson(ua.targetKey)}\",\n")
-            sb.append("      \"alias\": \"${escapeJson(ua.aliasLower)}\",\n")
-            sb.append("      \"label\": \"${escapeJson(ua.label)}\",\n")
-            sb.append("      \"category\": \"${escapeJson(ua.category)}\",\n")
-            sb.append("      \"subtitle\": \"${escapeJson(ua.subtitle)}\"\n")
-            sb.append("    }")
-            if (idx < bundle.universalAliases.lastIndex) sb.append(",")
-            sb.append("\n")
-        }
-        sb.append("  ]\n")
-        sb.append("}")
-        return sb.toString()
+        root.put("universalAliases", aliasesArr)
+
+        bundle.whatsAppCountryCode?.let { root.put("whatsAppCountryCode", it) }
+
+        return root.toString(2)
     }
 
     /**
@@ -2720,82 +2745,106 @@ object QueryRouter {
             throw IllegalArgumentException("! json must be a v2 backup object { ... } or v1 array [ ... ]")
         }
 
-        val enginesSection = extractJsonArraySection(trimmed, "engines")
+        val root = try {
+            JSONObject(trimmed)
+        } catch (_: Exception) {
+            throw IllegalArgumentException("! invalid json syntax")
+        }
+
+        val enginesArr = root.optJSONArray("engines")
             ?: throw IllegalArgumentException("! backup json missing \"engines\" array")
-        val parsedEngines = importEnginesFromJson(enginesSection)
+        val parsedEngines = parseEnginesJsonArray(enginesArr)
 
-        val bookmarksSection = extractJsonArraySection(trimmed, "bookmarks")
-        val parsedBookmarks = if (bookmarksSection != null) {
-            val blocks = extractTopLevelJsonObjects(bookmarksSection)
-            blocks.mapIndexedNotNull { idx, block ->
-                val title = extractJsonString(block, "title")?.trim().orEmpty()
-                val target = extractJsonString(block, "target")?.trim().orEmpty()
-                if (title.isEmpty() || target.isEmpty()) null
-                else PipeBookmark(
-                    id = extractJsonString(block, "id")?.trim()?.ifEmpty { "bm_$idx" } ?: "bm_$idx",
-                    alias = extractJsonString(block, "alias")?.trim()?.lowercase().orEmpty(),
-                    title = title,
-                    target = target,
-                    kind = BookmarkKind.fromString(extractJsonString(block, "kind")),
-                    tags = extractJsonString(block, "tags")?.trim().orEmpty(),
-                )
+        val parsedBookmarks = buildList {
+            val arr = root.optJSONArray("bookmarks")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val title = o.optString("title", "").trim()
+                    val target = o.optString("target", "").trim()
+                    if (title.isNotEmpty() && target.isNotEmpty()) {
+                        add(
+                            PipeBookmark(
+                                id = o.optString("id", "").trim().ifEmpty { "bm_$i" },
+                                alias = o.optString("alias", "").trim().lowercase(),
+                                title = title,
+                                target = target,
+                                kind = BookmarkKind.fromString(o.optString("kind", "LINK")),
+                                tags = o.optString("tags", "").trim(),
+                            )
+                        )
+                    }
+                }
             }
-        } else emptyList()
+        }
 
-        val prefixesSection = extractJsonObjectSection(trimmed, "prefixes")
-        val parsedPrefixes = if (prefixesSection != null) {
+        val prefixesObj = root.optJSONObject("prefixes")
+        val parsedPrefixes = if (prefixesObj != null) {
             PrefixConfig(
-                files = extractJsonString(prefixesSection, "files") ?: "f",
-                pipes = extractJsonString(prefixesSection, "pipes") ?: "s",
-                bookmarks = extractJsonString(prefixesSection, "bookmarks") ?: "b",
-                apps = extractJsonString(prefixesSection, "apps") ?: "app",
-                history = extractJsonString(prefixesSection, "history") ?: "hist",
-                contacts = extractJsonString(prefixesSection, "contacts") ?: "c",
-                dictionary = extractJsonString(prefixesSection, "dictionary") ?: "def",
-                clipboard = extractJsonString(prefixesSection, "clipboard") ?: "clip",
-                systemSettings = extractJsonString(prefixesSection, "systemSettings") ?: "set",
-                youtubeHistory = extractJsonString(prefixesSection, "youtubeHistory") ?: "yth",
-                floccus = extractJsonString(prefixesSection, "floccus") ?: "fl",
+                files = prefixesObj.optString("files", "f").ifBlank { "f" },
+                pipes = prefixesObj.optString("pipes", "s").ifBlank { "s" },
+                bookmarks = prefixesObj.optString("bookmarks", "b").ifBlank { "b" },
+                apps = prefixesObj.optString("apps", "app").ifBlank { "app" },
+                history = prefixesObj.optString("history", "hist").ifBlank { "hist" },
+                contacts = prefixesObj.optString("contacts", "c").ifBlank { "c" },
+                dictionary = prefixesObj.optString("dictionary", "def").ifBlank { "def" },
+                clipboard = prefixesObj.optString("clipboard", "clip").ifBlank { "clip" },
+                systemSettings = prefixesObj.optString("systemSettings", "set").ifBlank { "set" },
+                youtubeHistory = prefixesObj.optString("youtubeHistory", "yth").ifBlank { "yth" },
+                floccus = prefixesObj.optString("floccus", "fl").ifBlank { "fl" },
             )
         } else null
 
-        val excludedSection = extractJsonArraySection(trimmed, "excludedFolders")
-        val parsedExcluded = if (excludedSection != null) {
-            Regex("\"((?:[^\"\\\\]|\\\\.)*)\"").findAll(excludedSection)
-                .map { it.groupValues[1].trim() }
-                .filter { it.isNotEmpty() }
-                .toList()
-        } else emptyList()
-
-        val usageSection = extractJsonObjectSection(trimmed, "usageCounts")
-        val parsedUsage = if (usageSection != null) {
-            Regex("\"((?:[^\"\\\\]|\\\\.)*)\"\\s*:\\s*(\\d+)").findAll(usageSection)
-                .mapNotNull { m ->
-                    val k = m.groupValues[1].replace("\\\"", "\"").replace("\\\\", "\\")
-                    val v = m.groupValues[2].toIntOrNull()
-                    if (k.isNotEmpty() && v != null) k to v else null
+        val parsedExcluded = buildList {
+            val arr = root.optJSONArray("excludedFolders")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i, "").trim()
+                    if (v.isNotEmpty()) add(v)
                 }
-                .toMap()
-        } else emptyMap()
-
-        val parsedVersion = Regex("\"version\"\\s*:\\s*(\\d+)").find(trimmed)?.groupValues?.get(1)?.toIntOrNull() ?: 2
-
-        val aliasesSection = extractJsonArraySection(trimmed, "universalAliases")
-        val parsedAliases = if (aliasesSection != null) {
-            val blocks = extractTopLevelJsonObjects(aliasesSection)
-            blocks.mapNotNull { block ->
-                val tKey = extractJsonString(block, "targetKey")?.trim().orEmpty()
-                val al = extractJsonString(block, "alias")?.trim()?.lowercase().orEmpty()
-                if (tKey.isEmpty() || al.isEmpty()) null
-                else UniversalAlias(
-                    targetKey = tKey,
-                    alias = al,
-                    label = extractJsonString(block, "label")?.trim().orEmpty(),
-                    category = extractJsonString(block, "category")?.trim() ?: "item",
-                    subtitle = extractJsonString(block, "subtitle")?.trim().orEmpty(),
-                )
             }
-        } else emptyList()
+        }
+
+        val parsedUsage = LinkedHashMap<String, Int>()
+        val usageObj = root.optJSONObject("usageCounts")
+        if (usageObj != null) {
+            val keys = usageObj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = usageObj.optInt(k, -1)
+                if (k.isNotEmpty() && v >= 0) {
+                    parsedUsage[k] = v
+                }
+            }
+        }
+
+        val parsedVersion = root.optInt("version", 2)
+
+        val parsedAliases = buildList {
+            val arr = root.optJSONArray("universalAliases")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val tKey = o.optString("targetKey", "").trim()
+                    val al = o.optString("alias", "").trim().lowercase()
+                    if (tKey.isNotEmpty() && al.isNotEmpty()) {
+                        add(
+                            UniversalAlias(
+                                targetKey = tKey,
+                                alias = al,
+                                label = o.optString("label", "").trim(),
+                                category = o.optString("category", "item").trim().ifEmpty { "item" },
+                                subtitle = o.optString("subtitle", "").trim(),
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        val parsedCountryCode = if (root.has("whatsAppCountryCode") && !root.isNull("whatsAppCountryCode")) {
+            root.optString("whatsAppCountryCode", "").filter { it.isDigit() }
+        } else null
 
         return FullBackupBundle(
             version = parsedVersion,
@@ -2805,26 +2854,14 @@ object QueryRouter {
             excludedFolders = parsedExcluded,
             usageCounts = parsedUsage,
             universalAliases = parsedAliases,
+            whatsAppCountryCode = parsedCountryCode,
         )
     }
 
     fun exportEnginesToJson(engines: List<SearchEngine>): String {
-        val sb = StringBuilder("[\n")
-        engines.forEachIndexed { idx, e ->
-            sb.append("  {\n")
-            sb.append("    \"id\": \"${escapeJson(e.id)}\",\n")
-            sb.append("    \"name\": \"${escapeJson(e.name)}\",\n")
-            sb.append("    \"keyword\": \"${escapeJson(e.keyword.lowercase())}\",\n")
-            sb.append("    \"urlTemplate\": \"${escapeJson(e.urlTemplate)}\",\n")
-            sb.append("    \"glyph\": \"${escapeJson(e.glyph)}\",\n")
-            sb.append("    \"colorRole\": \"${escapeJson(e.colorRole.name)}\",\n")
-            sb.append("    \"isDefault\": ${e.isDefault}\n")
-            sb.append("  }")
-            if (idx < engines.lastIndex) sb.append(",")
-            sb.append("\n")
-        }
-        sb.append("]")
-        return sb.toString()
+        val arr = JSONArray()
+        engines.forEach { arr.put(engineToJsonObject(it)) }
+        return arr.toString(2)
     }
 
     fun importEnginesFromJson(json: String): List<SearchEngine> {
@@ -2835,21 +2872,46 @@ object QueryRouter {
         if (!trimmed.startsWith("[") || !trimmed.endsWith("]")) {
             throw IllegalArgumentException("! json must be a top-level array [ ... ] or v2 backup object { ... }")
         }
-        val blocks = extractTopLevelJsonObjects(trimmed)
-        if (blocks.isEmpty()) throw IllegalArgumentException("! no engine objects found in json")
+        val arr = try {
+            JSONArray(trimmed)
+        } catch (_: Exception) {
+            throw IllegalArgumentException("! invalid json array syntax")
+        }
+        return parseEnginesJsonArray(arr)
+    }
 
+    private fun engineToJsonObject(e: SearchEngine): JSONObject = JSONObject().apply {
+        put("id", e.id)
+        put("name", e.name)
+        put("keyword", e.keyword.lowercase())
+        put("urlTemplate", e.urlTemplate)
+        put("glyph", e.glyph)
+        put("colorRole", e.colorRole.name)
+        put("isDefault", e.isDefault)
+    }
+
+    private fun parseEnginesJsonArray(arr: JSONArray): List<SearchEngine> {
+        if (arr.length() == 0) throw IllegalArgumentException("! no engine objects found in json")
         val parsed = mutableListOf<SearchEngine>()
-        for ((idx, block) in blocks.withIndex()) {
-            val name = extractJsonString(block, "name")?.trim()
-                ?: throw IllegalArgumentException("! item #${idx + 1} missing \"name\"")
-            val keyword = extractJsonString(block, "keyword")?.trim()?.lowercase()
-                ?: throw IllegalArgumentException("! item #${idx + 1} missing \"keyword\"")
-            val urlTemplate = extractJsonString(block, "urlTemplate")?.trim()
-                ?: throw IllegalArgumentException("! item #${idx + 1} missing \"urlTemplate\"")
-            val id = extractJsonString(block, "id")?.trim()?.takeIf { it.isNotEmpty() } ?: "eng_${keyword}_${idx}"
-            val glyph = extractJsonString(block, "glyph")?.trim()?.takeIf { it.isNotEmpty() } ?: "|"
-            val colorRole = EngineColorRole.fromString(extractJsonString(block, "colorRole"))
-            val isDefault = extractJsonBoolean(block, "isDefault") ?: false
+        for (idx in 0 until arr.length()) {
+            val obj = arr.optJSONObject(idx)
+                ?: throw IllegalArgumentException("! item #${idx + 1} is not a json object")
+            if (!obj.has("name") || obj.isNull("name")) {
+                throw IllegalArgumentException("! item #${idx + 1} missing \"name\"")
+            }
+            if (!obj.has("keyword") || obj.isNull("keyword")) {
+                throw IllegalArgumentException("! item #${idx + 1} missing \"keyword\"")
+            }
+            if (!obj.has("urlTemplate") || obj.isNull("urlTemplate")) {
+                throw IllegalArgumentException("! item #${idx + 1} missing \"urlTemplate\"")
+            }
+            val name = obj.optString("name", "").trim()
+            val keyword = obj.optString("keyword", "").trim().lowercase()
+            val urlTemplate = obj.optString("urlTemplate", "").trim()
+            val id = obj.optString("id", "").trim().takeIf { it.isNotEmpty() } ?: "eng_${keyword}_${idx}"
+            val glyph = obj.optString("glyph", "").trim().takeIf { it.isNotEmpty() } ?: "|"
+            val colorRole = EngineColorRole.fromString(obj.optString("colorRole", ""))
+            val isDefault = obj.optBoolean("isDefault", false)
 
             val errors = validateEngine(name, keyword, urlTemplate, parsed)
             if (!errors.isValid) {
@@ -2860,108 +2922,5 @@ object QueryRouter {
         }
         val defaultIdx = parsed.indexOfFirst { it.isDefault }.let { if (it >= 0) it else 0 }
         return parsed.mapIndexed { idx, eng -> eng.copy(isDefault = idx == defaultIdx) }
-    }
-
-    private fun extractJsonArraySection(rootJson: String, key: String): String? {
-        val keyMatch = Regex("\"$key\"\\s*:\\s*\\[").find(rootJson) ?: return null
-        val startBracket = keyMatch.range.last
-        var inString = false
-        var escaped = false
-        var depth = 0
-        for (i in startBracket until rootJson.length) {
-            val ch = rootJson[i]
-            if (inString) {
-                if (escaped) escaped = false
-                else if (ch == '\\') escaped = true
-                else if (ch == '"') inString = false
-            } else {
-                when (ch) {
-                    '"' -> inString = true
-                    '[' -> depth++
-                    ']' -> {
-                        depth--
-                        if (depth == 0) return rootJson.substring(startBracket, i + 1)
-                    }
-                }
-            }
-        }
-        return null
-    }
-
-    private fun extractJsonObjectSection(rootJson: String, key: String): String? {
-        val keyMatch = Regex("\"$key\"\\s*:\\s*\\{").find(rootJson) ?: return null
-        val startBrace = keyMatch.range.last
-        var inString = false
-        var escaped = false
-        var depth = 0
-        for (i in startBrace until rootJson.length) {
-            val ch = rootJson[i]
-            if (inString) {
-                if (escaped) escaped = false
-                else if (ch == '\\') escaped = true
-                else if (ch == '"') inString = false
-            } else {
-                when (ch) {
-                    '"' -> inString = true
-                    '{' -> depth++
-                    '}' -> {
-                        depth--
-                        if (depth == 0) return rootJson.substring(startBrace, i + 1)
-                    }
-                }
-            }
-        }
-        return null
-    }
-
-    private fun extractTopLevelJsonObjects(jsonArray: String): List<String> {
-        val objects = mutableListOf<String>()
-        var inString = false
-        var escaped = false
-        var depth = 0
-        var objStart = -1
-
-        for (i in jsonArray.indices) {
-            val ch = jsonArray[i]
-            if (inString) {
-                if (escaped) {
-                    escaped = false
-                } else if (ch == '\\') {
-                    escaped = true
-                } else if (ch == '"') {
-                    inString = false
-                }
-            } else {
-                when (ch) {
-                    '"' -> inString = true
-                    '{' -> {
-                        if (depth == 0) objStart = i
-                        depth++
-                    }
-                    '}' -> {
-                        depth--
-                        if (depth == 0 && objStart >= 0) {
-                            objects.add(jsonArray.substring(objStart, i + 1))
-                            objStart = -1
-                        }
-                    }
-                }
-            }
-        }
-        return objects
-    }
-
-    private fun escapeJson(v: String): String =
-        v.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")
-
-    private fun extractJsonString(block: String, key: String): String? {
-        val pattern = Regex("\"$key\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"")
-        val raw = pattern.find(block)?.groupValues?.get(1) ?: return null
-        return raw.replace("\\\"", "\"").replace("\\\\", "\\").replace("\\n", "\n")
-    }
-
-    private fun extractJsonBoolean(block: String, key: String): Boolean? {
-        val pattern = Regex("\"$key\"\\s*:\\s*(true|false)", RegexOption.IGNORE_CASE)
-        return pattern.find(block)?.groupValues?.get(1)?.equals("true", ignoreCase = true)
     }
 }
