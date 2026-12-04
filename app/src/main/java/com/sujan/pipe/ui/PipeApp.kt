@@ -1312,6 +1312,10 @@ fun AsciiRaycastPaletteWindow(
             AsciiRule(glyph = "-", color = c.border)
         }
 
+        val aliasByTargetKey = remember(universalAliases) {
+            universalAliases.associateBy { it.targetKey }
+        }
+
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
@@ -1329,9 +1333,6 @@ fun AsciiRaycastPaletteWindow(
                     )
                 }
             } else {
-                val aliasByTargetKey = remember(universalAliases) {
-                    universalAliases.associateBy { it.targetKey }
-                }
                 itemsIndexed(results, key = { idx, item -> "${idx}_${item.usageKey}" }) { index, item ->
                     val isTop = index == 0
                     val accentCol = c.accent
