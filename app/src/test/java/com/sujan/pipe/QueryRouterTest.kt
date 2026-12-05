@@ -12,6 +12,7 @@ import com.sujan.pipe.model.DefaultBookmarks
 import com.sujan.pipe.model.DefaultEngines
 import com.sujan.pipe.model.DictionaryEntry
 import com.sujan.pipe.model.FullBackupBundle
+import com.sujan.pipe.model.LocalFileItem
 import com.sujan.pipe.model.PrefixConfig
 import com.sujan.pipe.model.UniversalAlias
 import org.junit.Assert.assertEquals
