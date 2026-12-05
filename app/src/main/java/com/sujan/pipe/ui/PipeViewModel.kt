@@ -115,6 +115,8 @@ data class PipeUiState(
     val youtubeSaveThumbnails: Boolean = true,
     val youtubeResolveVideoId: Boolean = true,
     val youtubeKeepAliveEnabled: Boolean = true,
+    val youtubeMonitoredPackagesCustom: Boolean = false,
+    val youtubeMonitoredPackages: Set<String> = emptySet(),
     val isYouTubeListenerEnabled: Boolean = false,
     val isYouTubeTrackerLive: Boolean = false,
     val isBatteryUnrestricted: Boolean = false,
@@ -184,6 +186,8 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
             youtubeSaveThumbnails = repository.loadYouTubeSaveThumbnails(),
             youtubeResolveVideoId = repository.loadYouTubeResolveVideoId(),
             youtubeKeepAliveEnabled = repository.loadYouTubeKeepAliveEnabled(),
+            youtubeMonitoredPackagesCustom = repository.hasCustomYouTubeMonitoredPackages(),
+            youtubeMonitoredPackages = repository.loadYouTubeMonitoredPackages(),
             floccusSourceLabel = repository.loadFloccusSourceLabel(),
             floccusUnifiedSearch = repository.loadFloccusUnifiedSearch(),
             floccusLastSyncedMs = repository.loadFloccusLastSyncedMs(),
@@ -380,6 +384,53 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
         _uiState.update { it.copy(youtubeKeepAliveEnabled = enabled) }
     }
 
+    fun toggleYouTubeMonitoredPackage(pkg: String) {
+        val cleanPkg = pkg.trim()
+        if (cleanPkg.isEmpty()) return
+        val cur = _uiState.value
+        val baseSet = if (cur.youtubeMonitoredPackagesCustom) {
+            cur.youtubeMonitoredPackages.toMutableSet()
+        } else {
+            // Seed from currently installed known YouTube apps so toggling one app keeps defaults intact
+            cur.installedApps
+                .map { it.packageName }
+                .filter { com.sujan.pipe.service.YouTubeWatchListenerService.isKnownYouTubePackage(it) }
+                .toMutableSet()
+        }
+        if (cleanPkg in baseSet) {
+            baseSet.remove(cleanPkg)
+        } else {
+            baseSet.add(cleanPkg)
+        }
+        repository.saveYouTubeMonitoredPackages(baseSet)
+        _uiState.update {
+            it.copy(
+                youtubeMonitoredPackagesCustom = true,
+                youtubeMonitoredPackages = baseSet.toSet(),
+            )
+        }
+    }
+
+    fun resetYouTubeMonitoredPackagesToDefaults() {
+        repository.resetYouTubeMonitoredPackagesToDefaults()
+        _uiState.update {
+            it.copy(
+                youtubeMonitoredPackagesCustom = false,
+                youtubeMonitoredPackages = emptySet(),
+            )
+        }
+    }
+
+    fun clearYouTubeMonitoredPackages() {
+        repository.saveYouTubeMonitoredPackages(emptySet())
+        _uiState.update {
+            it.copy(
+                youtubeMonitoredPackagesCustom = true,
+                youtubeMonitoredPackages = emptySet(),
+            )
+        }
+    }
+
     fun syncFloccusState(
         bookmarks: List<FloccusBookmarkItem>,
         sourceLabel: String = repository.loadFloccusSourceLabel(),
@@ -472,6 +523,11 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
 
     fun updateScopedFolderFiles(files: List<LocalFileItem>) {
         _uiState.update { it.copy(scopedFolderFiles = files) }
+        recomputePaletteAsync()
+    }
+
+    fun updateStorageFiles(files: List<LocalFileItem>) {
+        _uiState.update { it.copy(storageFiles = files) }
         recomputePaletteAsync()
     }
 
@@ -1047,42 +1103,70 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
     fun openJsonDialog(m: JsonDialogMode) = _uiState.update { it.copy(jsonDialogMode = m, jsonStatusMessage = null) }
     fun closeJsonDialog() = _uiState.update { it.copy(jsonDialogMode = null) }
 
-    // Feature #4: Full v2 JSON Backup (bundles pipes, bookmarks, custom prefixes, universal aliases, and excluded folders)
-    fun exportJsonString(): String = QueryRouter.exportFullBackupToJson(
-        com.sujan.pipe.model.FullBackupBundle(
-            engines = _uiState.value.engines,
-            bookmarks = _uiState.value.bookmarks,
-            prefixes = _uiState.value.prefixConfig,
-            excludedFolders = _uiState.value.excludedFolders,
-            usageCounts = _uiState.value.usageCounts,
-            universalAliases = _uiState.value.universalAliases,
-            whatsAppCountryCode = _uiState.value.whatsAppCountryCode,
-        )
-    )
+    // Full v3 JSON Backup (bundles pipes, bookmarks, search history, YT watch history, Floccus bookmarks, aliases, prefixes, and all app settings)
+    fun exportJsonString(): String = QueryRouter.exportFullBackupToJson(repository.buildFullBackupBundle())
 
-    fun importJsonString(rawJson: String): String? = try {
+    fun importJsonBundle(rawJson: String): Pair<com.sujan.pipe.model.FullBackupBundle?, String?> = try {
         val bundle = QueryRouter.importFullBackupFromJson(rawJson)
         repository.applyFullBackupBundle(bundle)
+        val restoredYtCount = com.sujan.pipe.data.OfflineYouTubeHistoryManager.peekMemoryHistory().size
+        val restoredFloccus = com.sujan.pipe.data.FloccusBookmarkManager.peekMemoryBookmarks()
+        val parts = buildList {
+            add("${bundle.engines.size} pipes")
+            if (bundle.bookmarks.isNotEmpty()) add("${bundle.bookmarks.size} bookmarks")
+            if (bundle.floccusBookmarks.isNotEmpty()) add("${bundle.floccusBookmarks.size} floccus")
+            if (bundle.youtubeHistory.isNotEmpty()) add("${bundle.youtubeHistory.size} yt watches")
+            if (bundle.universalAliases.isNotEmpty()) add("${bundle.universalAliases.size} aliases")
+        }
         _uiState.update {
             it.copy(
                 engines = repository.loadEngines(),
                 bookmarks = repository.loadBookmarks(),
+                history = repository.loadHistory(),
                 prefixConfig = repository.loadPrefixConfig(),
                 excludedFolders = repository.loadExcludedFolders(),
                 usageCounts = repository.loadUsageCounts(),
                 universalAliases = repository.loadUniversalAliases(),
                 whatsAppCountryCode = repository.loadWhatsAppCountryCode(),
+                whatsAppFlavor = repository.loadWhatsAppFlavor(),
+                preferredBrowserPackage = repository.loadPreferredBrowserPackage(),
+                themeMode = repository.loadThemeMode(),
+                paletteChoice = repository.loadPaletteChoice(),
+                historyEnabled = repository.isHistoryEnabled(),
+                externalTextMode = repository.loadExternalTextMode(),
+                hourlyAutoIndexEnabled = repository.loadHourlyAutoIndexEnabled(),
+                autoLaunchExactAlias = repository.loadAutoLaunchExactAlias(),
+                overlayOpacity = repository.loadOverlayOpacity(),
+                overlayDimAmount = repository.loadOverlayDimAmount(),
+                overlayCornerRadiusDp = repository.loadOverlayCornerRadiusDp(),
+                overlayBottomAnchored = repository.loadOverlayBottomAnchored(),
+                overlayForceDark = repository.loadOverlayForceDark(),
+                overlayShowIdleSuggestions = repository.loadOverlayShowIdleSuggestions(),
+                searchBoxPrefix = repository.loadSearchBoxPrefix(),
+                searchBoxPlaceholder = repository.loadSearchBoxPlaceholder(),
+                showSearchBoxScopeBadge = repository.loadShowSearchBoxScopeBadge(),
+                showSearchBoxMenuBtn = repository.loadShowSearchBoxMenuBtn(),
+                youtubeHistoryEnabled = repository.loadYouTubeHistoryEnabled(),
+                youtubeSaveThumbnails = repository.loadYouTubeSaveThumbnails(),
+                youtubeResolveVideoId = repository.loadYouTubeResolveVideoId(),
+                youtubeKeepAliveEnabled = repository.loadYouTubeKeepAliveEnabled(),
+                youtubeMonitoredPackagesCustom = repository.hasCustomYouTubeMonitoredPackages(),
+                youtubeMonitoredPackages = repository.loadYouTubeMonitoredPackages(),
+                youtubeHistoryCount = maxOf(it.youtubeHistoryCount, restoredYtCount),
+                floccusBookmarks = if (restoredFloccus.isNotEmpty()) restoredFloccus else it.floccusBookmarks,
+                floccusSourceLabel = repository.loadFloccusSourceLabel(),
+                floccusUnifiedSearch = repository.loadFloccusUnifiedSearch(),
                 jsonDialogMode = null,
-                jsonStatusMessage = "ok: imported ${bundle.engines.size} pipes" +
-                    (if (bundle.bookmarks.isNotEmpty()) " & ${bundle.bookmarks.size} bookmarks" else "") +
-                    (if (bundle.universalAliases.isNotEmpty()) " & ${bundle.universalAliases.size} aliases" else ""),
+                jsonStatusMessage = "ok: restored ${parts.joinToString(", ")}",
             )
         }
         recomputePaletteAsync()
-        null
+        bundle to null
     } catch (e: IllegalArgumentException) {
-        e.message ?: "! invalid json"
+        null to (e.message ?: "! invalid json")
     }
+
+    fun importJsonString(rawJson: String): String? = importJsonBundle(rawJson).second
 
     fun setJsonStatusMessage(msg: String?) = _uiState.update { it.copy(jsonStatusMessage = msg) }
 

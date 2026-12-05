@@ -11,6 +11,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.sujan.pipe.data.OfflineYouTubeHistoryManager
+import com.sujan.pipe.data.PipeRepository
 
 /**
  * Android `NotificationListenerService` endpoint that grants `MediaSessionManager` access
@@ -39,15 +40,36 @@ class YouTubeWatchListenerService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
         val pkg = sbn.packageName ?: return
+        val repo = PipeRepository(applicationContext)
+        if (!repo.loadYouTubeHistoryEnabled()) return
+
+        val customAllowed = if (repo.hasCustomYouTubeMonitoredPackages()) {
+            repo.loadYouTubeMonitoredPackages()
+        } else {
+            null
+        }
+        if (!isPackageAllowed(pkg, customAllowed)) return
+
         val notification = sbn.notification ?: return
         val extras = notification.extras ?: return
+
+        val token: MediaSession.Token? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            extras.getParcelable(Notification.EXTRA_MEDIA_SESSION, MediaSession.Token::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            extras.getParcelable(Notification.EXTRA_MEDIA_SESSION)
+        }
+
+        // Strictly ignore non-media notifications (comments, uploads, chats, downloads, promos)
+        if (!isMediaNotification(notification, token != null)) return
 
         val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
         val infoText = extras.getCharSequence(Notification.EXTRA_INFO_TEXT)?.toString().orEmpty()
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
 
-        val looksLikeBrowserYouTube = isKnownBrowserPackage(pkg) && (
+        val isBrowser = isKnownBrowserPackage(pkg)
+        val looksLikeBrowserYouTube = isBrowser && (
             subText.contains("youtube", ignoreCase = true) ||
                 text.contains("youtube.com", ignoreCase = true) ||
                 infoText.contains("youtube", ignoreCase = true) ||
@@ -57,14 +79,7 @@ class YouTubeWatchListenerService : NotificationListenerService() {
             YouTubeMediaSessionTracker.markBrowserYouTubeHint(pkg)
         }
 
-        if (!isKnownYouTubePackage(pkg) && !looksLikeBrowserYouTube) return
-
-        val token: MediaSession.Token? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            extras.getParcelable(Notification.EXTRA_MEDIA_SESSION, MediaSession.Token::class.java)
-        } else {
-            @Suppress("DEPRECATION")
-            extras.getParcelable(Notification.EXTRA_MEDIA_SESSION)
-        }
+        if (isBrowser && !looksLikeBrowserYouTube) return
 
         if (token != null) {
             YouTubeMediaSessionTracker.attachControllerFromNotification(
@@ -77,6 +92,7 @@ class YouTubeWatchListenerService : NotificationListenerService() {
             val fallbackChannel = text.takeIf { !it.contains("youtube.com", ignoreCase = true) }.orEmpty()
             YouTubeMediaSessionTracker.recordNotificationFallback(
                 context = applicationContext,
+                packageName = pkg,
                 title = title,
                 channel = fallbackChannel,
                 sourceApp = source,
@@ -154,13 +170,36 @@ class YouTubeWatchListenerService : NotificationListenerService() {
             "duckduckgo",
             "emmx",
             "sbrowser",
-            "via",
-            "soul",
+            "mark.via",
+            "soulbrowser",
             "mull",
             "iceraven",
             "falkon",
             "browser",
         )
+
+        /**
+         * Pure allowlist check for `yth` monitoring.
+         * - When [customMonitoredPackages] is non-null (user picked specific apps in settings),
+         *   ONLY packages explicitly present in that set are allowed.
+         * - Otherwise (default), only known YouTube / ReVanced / Morphe / NewPipe / LibreTube / Grayjay
+         *   packages are monitored automatically (never random third-party notifications).
+         */
+        fun isPackageAllowed(pkg: String, customMonitoredPackages: Set<String>?): Boolean {
+            val clean = pkg.trim()
+            if (clean.isEmpty()) return false
+            if (customMonitoredPackages != null) {
+                return clean in customMonitoredPackages
+            }
+            return isKnownYouTubePackage(clean)
+        }
+
+        fun isMediaNotification(notification: Notification, hasMediaToken: Boolean): Boolean {
+            if (hasMediaToken) return true
+            if (notification.category == Notification.CATEGORY_TRANSPORT) return true
+            val template = notification.extras?.getString(Notification.EXTRA_TEMPLATE).orEmpty()
+            return template.contains("MediaStyle", ignoreCase = true)
+        }
 
         fun isKnownYouTubePackage(pkg: String): Boolean {
             if (pkg.isBlank()) return false

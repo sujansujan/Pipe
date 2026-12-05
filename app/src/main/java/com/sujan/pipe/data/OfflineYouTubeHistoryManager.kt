@@ -987,6 +987,22 @@ object OfflineYouTubeHistoryManager {
     }
 
     /**
+     * Restores/merges YouTube watch history entries from a full JSON backup bundle and persists
+     * them to the local offline TSV store. Returns the resulting total entry count.
+     */
+    fun restoreBackupEntries(context: Context, entries: List<YouTubeWatchEntry>): Int {
+        if (entries.isEmpty()) return getCachedOrLoadHistory(context).size
+        synchronized(writeLock) {
+            val current = memoryCache ?: readHistoryFileLocked(getHistoryFile(context))
+            val merged = mergeEntries(current, entries)
+            writeHistoryFileLocked(getHistoryFile(context), merged)
+            memoryCache = merged
+            hasPendingDiskChanges = false
+            return merged.size
+        }
+    }
+
+    /**
      * Auto-discovers Google Takeout or exported YouTube watch history files in `/storage/emulated/0/Download/`.
      */
     fun findCandidateInDownloads(): File? {

@@ -636,4 +636,133 @@ class QueryRouterTest {
         val histRm = rmResults.filterIsInstance<PaletteItem.QuickRemoveAction>().first { it.isHistory }
         assertEquals("Delete History: \"yt rust\"", histRm.displayTitle)
     }
+
+    @Test
+    fun `empty f and f recent sort files by lastModifiedMs descending ahead of directories`() {
+        val sampleFiles = listOf(
+            LocalFileItem("OldFolder", "/storage/emulated/0/OldFolder", isDirectory = true, parentName = "storage", lastModifiedMs = 9_000_000L),
+            LocalFileItem("old_doc.pdf", "/storage/emulated/0/Download/old_doc.pdf", isDirectory = false, parentName = "Download", sizeBytes = 2048L, lastModifiedMs = 1_000_000L),
+            LocalFileItem("fresh_receipt.pdf", "/storage/emulated/0/Download/fresh_receipt.pdf", isDirectory = false, parentName = "Download", sizeBytes = 4096L, lastModifiedMs = 5_000_000L),
+            LocalFileItem("newest_shot.png", "/storage/emulated/0/Pictures/Screenshots/newest_shot.png", isDirectory = false, parentName = "Pictures/Screenshots", sizeBytes = 8192L, lastModifiedMs = 8_000_000L),
+        )
+        val bareF = QueryRouter.buildPaletteResults(
+            rawInput = "f",
+            engines = engines,
+            bookmarks = bookmarks,
+            contacts = emptyList(),
+            storageFiles = sampleFiles,
+            scopedFolderFiles = emptyList(),
+            history = emptyList(),
+            usageMap = mapOf("file:/storage/emulated/0/Download/old_doc.pdf" to 50),
+        ).filterIsInstance<PaletteItem.FileAction>()
+        assertEquals("newest_shot.png", bareF[0].file.name)
+        assertEquals("fresh_receipt.pdf", bareF[1].file.name)
+        assertEquals("old_doc.pdf", bareF[2].file.name)
+        assertEquals("OldFolder", bareF[3].file.name)
+
+        val recentAll = QueryRouter.buildPaletteResults(
+            rawInput = "f recent",
+            engines = engines,
+            bookmarks = bookmarks,
+            contacts = emptyList(),
+            storageFiles = sampleFiles,
+            scopedFolderFiles = emptyList(),
+            history = emptyList(),
+            usageMap = emptyMap(),
+        ).filterIsInstance<PaletteItem.FileAction>()
+        assertEquals("newest_shot.png", recentAll[0].file.name)
+        assertEquals("fresh_receipt.pdf", recentAll[1].file.name)
+
+        val recentPdf = QueryRouter.buildPaletteResults(
+            rawInput = "f recent pdf",
+            engines = engines,
+            bookmarks = bookmarks,
+            contacts = emptyList(),
+            storageFiles = sampleFiles,
+            scopedFolderFiles = emptyList(),
+            history = emptyList(),
+            usageMap = emptyMap(),
+        ).filterIsInstance<PaletteItem.FileAction>()
+        assertEquals(2, recentPdf.size)
+        assertEquals("fresh_receipt.pdf", recentPdf[0].file.name)
+        assertEquals("old_doc.pdf", recentPdf[1].file.name)
+    }
+
+    @Test
+    fun `v3 full backup round-trips youtube history, floccus bookmarks, search history, and app settings`() {
+        val sampleYt = listOf(
+            com.sujan.pipe.model.YouTubeWatchEntry(
+                id = "dQw4w9WgXcQ",
+                videoId = "dQw4w9WgXcQ",
+                title = "Kotlin Coroutines Deep Dive",
+                channel = "KotlinConf",
+                url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+                watchedAtMs = 1_733_000_000_000L,
+                durationMs = 1_800_000L,
+                positionMs = 420_000L,
+                watchCount = 2,
+                sourceApp = "Morphe",
+            )
+        )
+        val sampleFloccus = listOf(
+            com.sujan.pipe.model.FloccusBookmarkItem(
+                id = "fl_1",
+                title = "Pipe Repo",
+                url = "https://github.com/sujansujan/Pipe",
+                folderPath = "Dev / Android",
+            )
+        )
+        val sampleHist = listOf(
+            com.sujan.pipe.model.SearchHistoryEntry(
+                id = 99L,
+                rawInput = "g android",
+                engineName = "Google",
+                engineKeyword = "g",
+                queryText = "android",
+                resolvedUrl = "https://www.google.com/search?q=android",
+                timestampEpochMs = 1_733_000_001_000L,
+            )
+        )
+        val sampleSettings = com.sujan.pipe.model.BackupAppSettings(
+            themeMode = "Dark",
+            paletteChoice = "MOSS",
+            overlayBottomAnchored = true,
+            overlayOpacity = 0.92f,
+            youtubeMonitoredPackagesCustom = true,
+            youtubeMonitoredPackages = listOf("app.morphe.android.youtube", "com.google.android.youtube"),
+            floccusSourcePath = "/storage/emulated/0/Google Drive/bookmarks.xbel",
+            floccusSourceLabel = "bookmarks.xbel",
+            floccusUnifiedSearch = false,
+            dictionaryInstalled = true,
+            dictionarySourceName = "pipe-dict.tsv",
+            dictionarySourcePath = "/storage/emulated/0/Download/pipe-dict.tsv",
+        )
+        val bundle = FullBackupBundle(
+            version = 3,
+            engines = engines,
+            bookmarks = bookmarks,
+            searchHistory = sampleHist,
+            youtubeHistory = sampleYt,
+            floccusBookmarks = sampleFloccus,
+            appSettings = sampleSettings,
+        )
+        val json = QueryRouter.exportFullBackupToJson(bundle)
+        val restored = QueryRouter.importFullBackupFromJson(json)
+        assertEquals(3, restored.version)
+        assertEquals(1, restored.youtubeHistory.size)
+        assertEquals("Kotlin Coroutines Deep Dive", restored.youtubeHistory[0].title)
+        assertEquals(420_000L, restored.youtubeHistory[0].positionMs)
+        assertEquals(1, restored.floccusBookmarks.size)
+        assertEquals("Dev / Android", restored.floccusBookmarks[0].folderPath)
+        assertEquals(1, restored.searchHistory.size)
+        assertEquals("g android", restored.searchHistory[0].rawInput)
+        assertNotNull(restored.appSettings)
+        assertEquals("Dark", restored.appSettings!!.themeMode)
+        assertEquals(true, restored.appSettings!!.overlayBottomAnchored)
+        assertEquals(true, restored.appSettings!!.youtubeMonitoredPackagesCustom)
+        assertEquals(listOf("app.morphe.android.youtube", "com.google.android.youtube"), restored.appSettings!!.youtubeMonitoredPackages)
+        assertEquals("/storage/emulated/0/Download/pipe-dict.tsv", restored.appSettings!!.dictionarySourcePath)
+        assertEquals(true, restored.appSettings!!.dictionaryInstalled)
+        assertEquals(false, restored.appSettings!!.floccusUnifiedSearch)
+    }
 }

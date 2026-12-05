@@ -389,10 +389,49 @@ data class DictionaryEntry(
 }
 
 /**
- * Full v2 JSON backup bundle containing search pipes, bookmarks, custom prefixes, excluded folders, usage counts, and universal aliases.
+ * Complete application preferences snapshot stored inside a v3 [FullBackupBundle] so restoring
+ * a JSON backup returns Pipe to the exact state it was in when exported.
+ */
+data class BackupAppSettings(
+    val themeMode: String? = null,
+    val paletteChoice: String? = null,
+    val historyEnabled: Boolean? = null,
+    val whatsAppFlavor: String? = null,
+    val preferredBrowserPackage: String? = null,
+    val externalTextMode: String? = null,
+    val hourlyAutoIndexEnabled: Boolean? = null,
+    val autoLaunchExactAlias: Boolean? = null,
+    val overlayOpacity: Float? = null,
+    val overlayDimAmount: Float? = null,
+    val overlayCornerRadiusDp: Int? = null,
+    val overlayBottomAnchored: Boolean? = null,
+    val overlayForceDark: Boolean? = null,
+    val overlayShowIdleSuggestions: Boolean? = null,
+    val searchBoxPrefix: String? = null,
+    val searchBoxPlaceholder: String? = null,
+    val showSearchBoxScopeBadge: Boolean? = null,
+    val showSearchBoxMenuBtn: Boolean? = null,
+    val youtubeHistoryEnabled: Boolean? = null,
+    val youtubeSaveThumbnails: Boolean? = null,
+    val youtubeResolveVideoId: Boolean? = null,
+    val youtubeKeepAliveEnabled: Boolean? = null,
+    val youtubeMonitoredPackagesCustom: Boolean? = null,
+    val youtubeMonitoredPackages: List<String> = emptyList(),
+    val floccusSourcePath: String? = null,
+    val floccusSourceLabel: String? = null,
+    val floccusUnifiedSearch: Boolean? = null,
+    val dictionaryInstalled: Boolean? = null,
+    val dictionarySourceName: String? = null,
+    val dictionarySourcePath: String? = null,
+)
+
+/**
+ * Full JSON backup bundle (v3, backward-compatible with v1/v2) containing search pipes, bookmarks,
+ * custom prefixes, excluded folders, usage counts, universal aliases, search history, offline
+ * YouTube watch history, Floccus bookmarks snapshot, and all app/overlay/dictionary settings.
  */
 data class FullBackupBundle(
-    val version: Int = 2,
+    val version: Int = 3,
     val engines: List<SearchEngine>,
     val bookmarks: List<PipeBookmark> = emptyList(),
     val prefixes: PrefixConfig? = null,
@@ -400,6 +439,10 @@ data class FullBackupBundle(
     val usageCounts: Map<String, Int> = emptyMap(),
     val universalAliases: List<UniversalAlias> = emptyList(),
     val whatsAppCountryCode: String? = null,
+    val searchHistory: List<SearchHistoryEntry> = emptyList(),
+    val youtubeHistory: List<YouTubeWatchEntry> = emptyList(),
+    val floccusBookmarks: List<FloccusBookmarkItem> = emptyList(),
+    val appSettings: BackupAppSettings? = null,
 )
 
 data class SearchEngine(
@@ -516,6 +559,7 @@ data class LocalFileItem(
     val isDirectory: Boolean,
     val parentName: String,
     val sizeBytes: Long = 0L,
+    val lastModifiedMs: Long = 0L,
 ) {
     val nameLower: String = name.trim().lowercase()
     val nameNormalized: String = com.sujan.pipe.domain.FuzzyMatcher.normalizeForSearch(nameLower)
@@ -529,6 +573,18 @@ data class LocalFileItem(
             nameLower.endsWith(".bmp") || nameLower.endsWith(".gif")
         )
 
+    fun formattedRecency(nowMs: Long = System.currentTimeMillis()): String {
+        if (lastModifiedMs <= 0L) return ""
+        val diffSec = ((nowMs - lastModifiedMs) / 1000L).coerceAtLeast(0L)
+        return when {
+            diffSec < 60L -> "just now"
+            diffSec < 3600L -> "${diffSec / 60L}m ago"
+            diffSec < 86_400L -> "${diffSec / 3600L}h ago"
+            diffSec < 30 * 86_400L -> "${diffSec / 86_400L}d ago"
+            else -> ""
+        }
+    }
+
     val formattedSize: String
         get() {
             if (isDirectory) return "dir"
@@ -537,6 +593,12 @@ data class LocalFileItem(
             if (kb < 1024.0) return "${kb.toInt().coerceAtLeast(1)} KB"
             val mb = kb / 1024.0
             return String.format(java.util.Locale.US, "%.1f MB", mb)
+        }
+
+    val subtitleSummary: String
+        get() {
+            val age = formattedRecency()
+            return if (age.isNotEmpty()) "$parentName - $formattedSize · $age" else "$parentName - $formattedSize"
         }
 }
 

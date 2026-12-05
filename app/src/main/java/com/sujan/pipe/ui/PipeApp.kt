@@ -390,6 +390,9 @@ fun PipeApp(
     onYouTubeSaveThumbnailsChange: (Boolean) -> Unit = {},
     onYouTubeResolveVideoIdChange: (Boolean) -> Unit = {},
     onYouTubeKeepAliveEnabledChange: (Boolean) -> Unit = {},
+    onToggleYouTubeMonitoredPackage: (String) -> Unit = {},
+    onResetYouTubeMonitoredPackages: () -> Unit = {},
+    onClearYouTubeMonitoredPackages: () -> Unit = {},
     onRequestBatteryUnrestricted: () -> Unit = {},
     onRequestYouTubeListenerAccess: () -> Unit = {},
     onImportYouTubeHistoryClick: () -> Unit = {},
@@ -638,6 +641,9 @@ fun PipeApp(
                         onYouTubeSaveThumbnailsChange = onYouTubeSaveThumbnailsChange,
                         onYouTubeResolveVideoIdChange = onYouTubeResolveVideoIdChange,
                         onYouTubeKeepAliveEnabledChange = onYouTubeKeepAliveEnabledChange,
+                        onToggleYouTubeMonitoredPackage = onToggleYouTubeMonitoredPackage,
+                        onResetYouTubeMonitoredPackages = onResetYouTubeMonitoredPackages,
+                        onClearYouTubeMonitoredPackages = onClearYouTubeMonitoredPackages,
                         onRequestBatteryUnrestricted = onRequestBatteryUnrestricted,
                         onRequestYouTubeListenerAccess = onRequestYouTubeListenerAccess,
                         onImportYouTubeHistoryClick = onImportYouTubeHistoryClick,
@@ -2477,7 +2483,7 @@ fun AsciiImagePreviewDialog(
             onDismiss = onDismiss,
         ) {
             AsciiText(
-                text = "${file.parentName} - ${file.formattedSize}",
+                text = file.subtitleSummary,
                 style = AsciiType.body,
                 color = c.orange,
                 maxLines = 1,
@@ -2676,7 +2682,7 @@ fun AsciiRaycastRow(
             tagText = if (f.isDirectory) "d/" else "${prefixes.filesClean}."
             tagColor = if (f.isDirectory) c.warn else c.accent3
             titleText = f.name
-            subtitleText = "${f.parentName} - ${f.formattedSize}"
+            subtitleText = f.subtitleSummary
             hasActionSheet = true
             folderPeekPath = if (f.isDirectory) f.absolutePath else null
         }
@@ -3367,7 +3373,7 @@ fun AsciiResultActionSheet(
                                 Spacer(Modifier.width(8.dp))
                                 Column {
                                     AsciiText(f.name, style = AsciiType.title, color = c.fg, maxLines = 1)
-                                    AsciiText("${f.parentName} - ${f.formattedSize}", style = AsciiType.small, color = c.dim, maxLines = 1)
+                                    AsciiText(f.subtitleSummary, style = AsciiType.small, color = c.dim, maxLines = 1)
                                 }
                             }
                             AsciiButton("x", onDismiss)
@@ -4598,6 +4604,9 @@ private fun PipeSettingsScreen(
     onYouTubeSaveThumbnailsChange: (Boolean) -> Unit = {},
     onYouTubeResolveVideoIdChange: (Boolean) -> Unit = {},
     onYouTubeKeepAliveEnabledChange: (Boolean) -> Unit = {},
+    onToggleYouTubeMonitoredPackage: (String) -> Unit = {},
+    onResetYouTubeMonitoredPackages: () -> Unit = {},
+    onClearYouTubeMonitoredPackages: () -> Unit = {},
     onRequestBatteryUnrestricted: () -> Unit = {},
     onRequestYouTubeListenerAccess: () -> Unit = {},
     onImportYouTubeHistoryClick: () -> Unit = {},
@@ -4658,13 +4667,22 @@ private fun PipeSettingsScreen(
                         )
 
                         AsciiInlineSegmentedRow(
-                            label = "overlay position",
+                            label = "search bar anchor (thumb-first)",
                             selectedValue = state.overlayBottomAnchored,
                             options = listOf(
-                                true to "bottom",
-                                false to "top",
+                                true to "bottom (grow up)",
+                                false to "top (grow down)",
                             ),
                             onSelect = onOverlayBottomChange,
+                        )
+                        AsciiText(
+                            text = if (state.overlayBottomAnchored) {
+                                "bottom: docks search bar above keyboard, results grow upward with #1 closest to thumb"
+                            } else {
+                                "top: anchors search bar at top of screen, results grow downward"
+                            },
+                            style = AsciiType.small,
+                            color = c.dim,
                         )
 
                         AsciiInlineSegmentedRow(
@@ -4842,6 +4860,142 @@ private fun PipeSettingsScreen(
                             checked = state.youtubeResolveVideoId,
                             onCheckedChange = onYouTubeResolveVideoIdChange,
                         )
+
+                        Spacer(Modifier.height(6.dp))
+                        var showYtAppPicker by remember { mutableStateOf(false) }
+                        var ytAppFilter by remember { mutableStateOf(TextFieldValue("")) }
+                        val effectiveMonitoredSet = remember(
+                            state.youtubeMonitoredPackagesCustom,
+                            state.youtubeMonitoredPackages,
+                            state.installedApps,
+                        ) {
+                            if (state.youtubeMonitoredPackagesCustom) {
+                                state.youtubeMonitoredPackages
+                            } else {
+                                state.installedApps
+                                    .map { it.packageName }
+                                    .filter { com.sujan.pipe.service.YouTubeWatchListenerService.isKnownYouTubePackage(it) }
+                                    .toSet()
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AsciiText(
+                                text = if (state.youtubeMonitoredPackagesCustom) {
+                                    "monitored apps: ${effectiveMonitoredSet.size} selected (strict)"
+                                } else {
+                                    "monitored apps: yt defaults (${effectiveMonitoredSet.size} installed)"
+                                },
+                                style = AsciiType.small,
+                                color = c.accent3,
+                                modifier = Modifier.weight(1f),
+                            )
+                            AsciiButton(
+                                label = if (showYtAppPicker) "done" else "choose apps",
+                                onClick = { showYtAppPicker = !showYtAppPicker },
+                                primary = showYtAppPicker,
+                            )
+                        }
+                        if (showYtAppPicker) {
+                            Spacer(Modifier.height(6.dp))
+                            AsciiText(
+                                text = "android grants notification access app-wide; pipe strictly filters in-app to only the apps checked below (non-media notifications are always ignored):",
+                                style = AsciiType.small,
+                                color = c.dim,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                AsciiButton(
+                                    label = "yt defaults",
+                                    onClick = onResetYouTubeMonitoredPackages,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                AsciiButton(
+                                    label = "clear all",
+                                    onClick = onClearYouTubeMonitoredPackages,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            AsciiTextField(
+                                label = "filter installed apps",
+                                promptPrefix = "/ ",
+                                value = ytAppFilter,
+                                onValueChange = { ytAppFilter = it },
+                                placeholder = "youtube, morphe, revanced, brave...",
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            val filterLower = ytAppFilter.text.trim().lowercase()
+                            val sortedApps = remember(state.installedApps, effectiveMonitoredSet, filterLower) {
+                                state.installedApps
+                                    .filter { app ->
+                                        filterLower.isEmpty() ||
+                                            app.labelLower.contains(filterLower) ||
+                                            app.pkgLower.contains(filterLower)
+                                    }
+                                    .sortedWith(
+                                        compareByDescending<InstalledAppItem> { it.packageName in effectiveMonitoredSet }
+                                            .thenByDescending {
+                                                com.sujan.pipe.service.YouTubeWatchListenerService.isKnownYouTubePackage(it.packageName)
+                                            }
+                                            .thenByDescending {
+                                                com.sujan.pipe.service.YouTubeWatchListenerService.isKnownBrowserPackage(it.packageName)
+                                            }
+                                            .thenBy { it.labelLower }
+                                    )
+                            }
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 260.dp)
+                                    .verticalScroll(rememberScrollState())
+                                    .background(c.surface)
+                                    .border(1.dp, c.border)
+                                    .padding(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                if (sortedApps.isEmpty()) {
+                                    AsciiText("no matching installed apps", style = AsciiType.small, color = c.dim)
+                                } else {
+                                    sortedApps.forEach { app ->
+                                        val isChecked = app.packageName in effectiveMonitoredSet
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { onToggleYouTubeMonitoredPackage(app.packageName) }
+                                                .padding(vertical = 4.dp, horizontal = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            AsciiText(
+                                                text = if (isChecked) "[x] " else "[ ] ",
+                                                style = AsciiType.body,
+                                                color = if (isChecked) c.good else c.dim,
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                AsciiText(
+                                                    text = app.label,
+                                                    style = AsciiType.body,
+                                                    color = if (isChecked) c.fg else c.dim,
+                                                    maxLines = 1,
+                                                )
+                                                AsciiText(
+                                                    text = app.packageName,
+                                                    style = AsciiType.small,
+                                                    color = c.dim,
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if (!state.isBatteryUnrestricted) {
                             Spacer(Modifier.height(6.dp))
                             AsciiButton(
@@ -5497,9 +5651,9 @@ private fun PipeSettingsScreen(
                 }
 
                 SettingsSection.BACKUP -> {
-                    AsciiBox(title = "backup - full v2 json backup (2x2)") {
+                    AsciiBox(title = "backup - full state v3 json (2x2)") {
                         AsciiText(
-                            text = "exports & imports pipes, bookmarks, custom prefixes, excluded folders, and usage rankings:",
+                            text = "exports & restores full app state: pipes, bookmarks, youtube watch history, floccus bookmarks, aliases, dictionary link, overlay, theme & tracker settings:",
                             style = AsciiType.small,
                             color = c.dim,
                         )

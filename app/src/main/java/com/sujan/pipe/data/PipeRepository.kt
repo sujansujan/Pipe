@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.sujan.pipe.domain.QueryRouter
 import com.sujan.pipe.domain.RouteResolution
+import com.sujan.pipe.model.BackupAppSettings
 import com.sujan.pipe.model.BookmarkKind
 import com.sujan.pipe.model.DefaultBookmarks
 import com.sujan.pipe.model.DefaultEngines
@@ -140,12 +141,16 @@ class PipeRepository(context: Context) {
 
     fun loadDictionaryWordCount(): Int = prefs.getInt("dict_word_count_v1", 0)
     fun loadDictionarySourceName(): String = prefs.getString("dict_source_name_v1", "not linked") ?: "not linked"
+    fun loadDictionarySourcePath(): String = prefs.getString("dict_source_path_v1", "") ?: ""
 
-    fun saveDictionaryMetadata(wordCount: Int, sourceName: String) {
-        prefs.edit()
-            .putInt("dict_word_count_v1", wordCount)
-            .putString("dict_source_name_v1", sourceName)
-            .apply()
+    fun saveDictionaryMetadata(wordCount: Int, sourceName: String, sourcePath: String? = null) {
+        prefs.edit().apply {
+            putInt("dict_word_count_v1", wordCount)
+            putString("dict_source_name_v1", sourceName)
+            if (sourcePath != null) {
+                putString("dict_source_path_v1", sourcePath.trim())
+            }
+        }.apply()
     }
 
     fun loadUniversalAliases(): List<UniversalAlias> {
@@ -190,7 +195,7 @@ class PipeRepository(context: Context) {
     }
 
     fun buildFullBackupBundle(): FullBackupBundle = FullBackupBundle(
-        version = 2,
+        version = 3,
         engines = loadEngines(),
         bookmarks = loadBookmarks(),
         prefixes = loadPrefixConfig(),
@@ -198,6 +203,41 @@ class PipeRepository(context: Context) {
         usageCounts = loadUsageCounts(),
         universalAliases = loadUniversalAliases(),
         whatsAppCountryCode = loadWhatsAppCountryCode(),
+        searchHistory = loadHistory(),
+        youtubeHistory = OfflineYouTubeHistoryManager.getCachedOrLoadHistory(appContext),
+        floccusBookmarks = FloccusBookmarkManager.getCachedOrLoadBookmarks(appContext),
+        appSettings = BackupAppSettings(
+            themeMode = loadThemeMode().name,
+            paletteChoice = loadPaletteChoice().name,
+            historyEnabled = isHistoryEnabled(),
+            whatsAppFlavor = loadWhatsAppFlavor().name,
+            preferredBrowserPackage = loadPreferredBrowserPackage(),
+            externalTextMode = loadExternalTextMode().name,
+            hourlyAutoIndexEnabled = loadHourlyAutoIndexEnabled(),
+            autoLaunchExactAlias = loadAutoLaunchExactAlias(),
+            overlayOpacity = loadOverlayOpacity(),
+            overlayDimAmount = loadOverlayDimAmount(),
+            overlayCornerRadiusDp = loadOverlayCornerRadiusDp(),
+            overlayBottomAnchored = loadOverlayBottomAnchored(),
+            overlayForceDark = loadOverlayForceDark(),
+            overlayShowIdleSuggestions = loadOverlayShowIdleSuggestions(),
+            searchBoxPrefix = loadSearchBoxPrefix(),
+            searchBoxPlaceholder = loadSearchBoxPlaceholder(),
+            showSearchBoxScopeBadge = loadShowSearchBoxScopeBadge(),
+            showSearchBoxMenuBtn = loadShowSearchBoxMenuBtn(),
+            youtubeHistoryEnabled = loadYouTubeHistoryEnabled(),
+            youtubeSaveThumbnails = loadYouTubeSaveThumbnails(),
+            youtubeResolveVideoId = loadYouTubeResolveVideoId(),
+            youtubeKeepAliveEnabled = loadYouTubeKeepAliveEnabled(),
+            youtubeMonitoredPackagesCustom = hasCustomYouTubeMonitoredPackages(),
+            youtubeMonitoredPackages = loadYouTubeMonitoredPackages().sorted(),
+            floccusSourcePath = loadFloccusSourcePath(),
+            floccusSourceLabel = loadFloccusSourceLabel(),
+            floccusUnifiedSearch = loadFloccusUnifiedSearch(),
+            dictionaryInstalled = OfflineDictionaryManager.isDictionaryInstalled(appContext),
+            dictionarySourceName = loadDictionarySourceName(),
+            dictionarySourcePath = loadDictionarySourcePath(),
+        ),
     )
 
     fun applyFullBackupBundle(bundle: FullBackupBundle) {
@@ -221,6 +261,60 @@ class PipeRepository(context: Context) {
         }
         if (bundle.whatsAppCountryCode != null) {
             saveWhatsAppCountryCode(bundle.whatsAppCountryCode)
+        }
+        if (bundle.searchHistory.isNotEmpty()) {
+            saveHistory(bundle.searchHistory)
+        }
+        if (bundle.youtubeHistory.isNotEmpty()) {
+            OfflineYouTubeHistoryManager.restoreBackupEntries(appContext, bundle.youtubeHistory)
+        }
+        if (bundle.floccusBookmarks.isNotEmpty()) {
+            FloccusBookmarkManager.restoreBackupBookmarks(appContext, bundle.floccusBookmarks)
+        }
+        bundle.appSettings?.let { s ->
+            s.themeMode?.let { name ->
+                ThemeMode.entries.firstOrNull { it.name == name }?.let(::saveThemeMode)
+            }
+            s.paletteChoice?.let { name ->
+                PaletteChoice.entries.firstOrNull { it.name == name }?.let(::savePaletteChoice)
+            }
+            s.historyEnabled?.let(::setHistoryEnabled)
+            s.whatsAppFlavor?.let { saveWhatsAppFlavor(WhatsAppFlavor.fromString(it)) }
+            s.preferredBrowserPackage?.let(::savePreferredBrowserPackage)
+            s.externalTextMode?.let { name ->
+                ExternalTextMode.entries.firstOrNull { it.name == name }?.let(::saveExternalTextMode)
+            }
+            s.hourlyAutoIndexEnabled?.let(::saveHourlyAutoIndexEnabled)
+            s.autoLaunchExactAlias?.let(::saveAutoLaunchExactAlias)
+            s.overlayOpacity?.let(::saveOverlayOpacity)
+            s.overlayDimAmount?.let(::saveOverlayDimAmount)
+            s.overlayCornerRadiusDp?.let(::saveOverlayCornerRadiusDp)
+            s.overlayBottomAnchored?.let(::saveOverlayBottomAnchored)
+            s.overlayForceDark?.let(::saveOverlayForceDark)
+            s.overlayShowIdleSuggestions?.let(::saveOverlayShowIdleSuggestions)
+            s.searchBoxPrefix?.let(::saveSearchBoxPrefix)
+            s.searchBoxPlaceholder?.let(::saveSearchBoxPlaceholder)
+            s.showSearchBoxScopeBadge?.let(::saveShowSearchBoxScopeBadge)
+            s.showSearchBoxMenuBtn?.let(::saveShowSearchBoxMenuBtn)
+            s.youtubeHistoryEnabled?.let(::saveYouTubeHistoryEnabled)
+            s.youtubeSaveThumbnails?.let(::saveYouTubeSaveThumbnails)
+            s.youtubeResolveVideoId?.let(::saveYouTubeResolveVideoId)
+            s.youtubeKeepAliveEnabled?.let(::saveYouTubeKeepAliveEnabled)
+            if (s.youtubeMonitoredPackagesCustom == true) {
+                saveYouTubeMonitoredPackages(s.youtubeMonitoredPackages.toSet())
+            } else if (s.youtubeMonitoredPackagesCustom == false) {
+                resetYouTubeMonitoredPackagesToDefaults()
+            }
+            s.floccusSourcePath?.let { path ->
+                if (path.isNotBlank()) saveFloccusSourcePath(path)
+            }
+            s.floccusSourceLabel?.let { label ->
+                if (label.isNotBlank() && label != "not linked") saveFloccusSourceLabel(label)
+            }
+            s.floccusUnifiedSearch?.let(::saveFloccusUnifiedSearch)
+            if (!s.dictionarySourcePath.isNullOrBlank()) {
+                prefs.edit().putString("dict_source_path_v1", s.dictionarySourcePath.trim()).apply()
+            }
         }
     }
 
@@ -381,6 +475,39 @@ class PipeRepository(context: Context) {
 
     fun loadYouTubeKeepAliveEnabled(): Boolean = prefs.getBoolean("yt_watch_keepalive_v1", true)
     fun saveYouTubeKeepAliveEnabled(enabled: Boolean) = prefs.edit().putBoolean("yt_watch_keepalive_v1", enabled).apply()
+
+    fun hasCustomYouTubeMonitoredPackages(): Boolean = prefs.getBoolean("yt_monitored_pkgs_custom_v1", false)
+
+    fun loadYouTubeMonitoredPackages(): Set<String> {
+        val raw = prefs.getString("yt_monitored_pkgs_v1", null) ?: return emptySet()
+        return try {
+            val arr = JSONArray(raw)
+            buildSet {
+                for (i in 0 until arr.length()) {
+                    val pkg = arr.optString(i, "").trim()
+                    if (pkg.isNotEmpty()) add(pkg)
+                }
+            }
+        } catch (_: Exception) {
+            emptySet()
+        }
+    }
+
+    fun saveYouTubeMonitoredPackages(packages: Set<String>) {
+        val arr = JSONArray()
+        packages.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted().forEach { arr.put(it) }
+        prefs.edit()
+            .putBoolean("yt_monitored_pkgs_custom_v1", true)
+            .putString("yt_monitored_pkgs_v1", arr.toString())
+            .apply()
+    }
+
+    fun resetYouTubeMonitoredPackagesToDefaults() {
+        prefs.edit()
+            .putBoolean("yt_monitored_pkgs_custom_v1", false)
+            .remove("yt_monitored_pkgs_v1")
+            .apply()
+    }
 
     fun loadFloccusSourcePath(): String = prefs.getString("floccus_source_path_v1", "") ?: ""
     fun saveFloccusSourcePath(path: String) = prefs.edit().putString("floccus_source_path_v1", path.trim()).apply()

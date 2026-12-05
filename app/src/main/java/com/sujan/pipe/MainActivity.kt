@@ -129,6 +129,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // Ultra-fast recent downloads/screenshots refresh when entering `f` / `f recent` mode
+            LaunchedEffect(cmdMode, state.hasFilesPermission) {
+                if (cmdMode == PromptIntentMode.FILES_ONLY && state.hasFilesPermission) {
+                    val fresh = withContext(Dispatchers.IO) {
+                        DeviceIntegrationManager.refreshRecentStorageFiles(applicationContext)
+                    }
+                    viewModel.updateStorageFiles(fresh)
+                }
+            }
+
             val contactsPermLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestMultiplePermissions(),
             ) {
@@ -145,13 +155,14 @@ class MainActivity : ComponentActivity() {
                 contract = ActivityResultContracts.CreateDocument("application/json"),
             ) { uri: Uri? ->
                 if (uri != null) {
-                    val jsonBytes = viewModel.exportJsonString().toByteArray(Charsets.UTF_8)
+                    viewModel.setJsonStatusMessage("exporting full backup (pipes, bookmarks, yt history, floccus & settings)...")
                     lifecycleScope.launch(Dispatchers.IO) {
                         runCatching {
+                            val jsonBytes = viewModel.exportJsonString().toByteArray(Charsets.UTF_8)
                             contentResolver.openOutputStream(uri)?.use {
                                 it.write(jsonBytes)
                             }
-                            viewModel.setJsonStatusMessage("ok: exported full v2 backup to json file")
+                            viewModel.setJsonStatusMessage("ok: exported full v3 state backup to json file")
                         }.onFailure { viewModel.setJsonStatusMessage("! failed to write json file") }
                     }
                 }
@@ -161,13 +172,17 @@ class MainActivity : ComponentActivity() {
                 contract = ActivityResultContracts.OpenDocument(),
             ) { uri: Uri? ->
                 if (uri != null) {
+                    viewModel.setJsonStatusMessage("restoring full state backup...")
                     lifecycleScope.launch(Dispatchers.IO) {
                         runCatching {
                             val content = contentResolver.openInputStream(uri)?.use {
                                 it.readBytes().toString(Charsets.UTF_8)
                             }.orEmpty()
-                            withContext(Dispatchers.Main) {
-                                viewModel.importJsonString(content)?.let(viewModel::setJsonStatusMessage)
+                            val (bundle, err) = viewModel.importJsonBundle(content)
+                            if (err != null) {
+                                viewModel.setJsonStatusMessage(err)
+                            } else if (bundle != null) {
+                                hydrateRestoredBackupAsync(bundle)
                             }
                         }.onFailure { viewModel.setJsonStatusMessage("! failed to read json file") }
                     }
@@ -437,6 +452,18 @@ class MainActivity : ComponentActivity() {
                         batteryUnrestricted = isIgnoringBatteryOptimizations(),
                     )
                 },
+                onToggleYouTubeMonitoredPackage = { pkg ->
+                    viewModel.toggleYouTubeMonitoredPackage(pkg)
+                    YouTubeMediaSessionTracker.reloadMonitoredPackages(applicationContext)
+                },
+                onResetYouTubeMonitoredPackages = {
+                    viewModel.resetYouTubeMonitoredPackagesToDefaults()
+                    YouTubeMediaSessionTracker.reloadMonitoredPackages(applicationContext)
+                },
+                onClearYouTubeMonitoredPackages = {
+                    viewModel.clearYouTubeMonitoredPackages()
+                    YouTubeMediaSessionTracker.reloadMonitoredPackages(applicationContext)
+                },
                 onRequestBatteryUnrestricted = ::requestIgnoreBatteryOptimizations,
                 onRequestYouTubeListenerAccess = ::openNotificationListenerSettings,
                 onImportYouTubeHistoryClick = { ytHistoryImportLauncher.launch(arrayOf("*/*")) },
@@ -582,11 +609,17 @@ class MainActivity : ComponentActivity() {
                 onResetDefaults = viewModel::resetEnginesToDefault,
                 onOpenJsonExportDialog = { viewModel.openJsonDialog(JsonDialogMode.EXPORT) },
                 onOpenJsonImportDialog = { viewModel.openJsonDialog(JsonDialogMode.IMPORT) },
-                onExportJsonToFile = { exportLauncher.launch("pipe-backup-v2.json") },
+                onExportJsonToFile = { exportLauncher.launch("pipe-backup-v3.json") },
                 onImportJsonFromFile = { importLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
                 onCloseJsonDialog = viewModel::closeJsonDialog,
                 onExportJsonString = viewModel::exportJsonString,
-                onImportJsonString = viewModel::importJsonString,
+                onImportJsonString = { rawJson ->
+                    val (bundle, err) = viewModel.importJsonBundle(rawJson)
+                    if (bundle != null && err == null) {
+                        hydrateRestoredBackupAsync(bundle)
+                    }
+                    err
+                },
                 onSetJsonStatus = viewModel::setJsonStatusMessage,
                 onOverlayOpacityChange = viewModel::setOverlayOpacity,
                 onOverlayDimChange = viewModel::setOverlayDimAmount,
@@ -741,9 +774,12 @@ class MainActivity : ComponentActivity() {
         )
         lifecycleScope.launch(Dispatchers.IO) {
             runCatching {
+                runCatching {
+                    contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
                 val nameHint = uri.lastPathSegment?.substringAfterLast('/') ?: "dictionary_file"
                 val count = OfflineDictionaryManager.importDictionaryFromUri(applicationContext, uri, nameHint)
-                repository.saveDictionaryMetadata(count, nameHint)
+                repository.saveDictionaryMetadata(count, nameHint, uri.toString())
                 viewModel.syncDictionaryState(installed = true, wordCount = count, sourceName = nameHint, isIndexing = false)
                 viewModel.setJsonStatusMessage("ok: indexed $count words from $nameHint (on-demand seek ready)")
             }.onFailure { err ->
@@ -769,7 +805,7 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(Dispatchers.IO) {
             runCatching {
                 val count = OfflineDictionaryManager.importDictionaryFromFile(applicationContext, candidate)
-                repository.saveDictionaryMetadata(count, candidate.name)
+                repository.saveDictionaryMetadata(count, candidate.name, candidate.absolutePath)
                 viewModel.syncDictionaryState(installed = true, wordCount = count, sourceName = candidate.name, isIndexing = false)
                 viewModel.setJsonStatusMessage("ok: linked ${candidate.name} ($count words)")
             }.onFailure { err ->
@@ -999,7 +1035,7 @@ class MainActivity : ComponentActivity() {
                 if (dlDict != null) {
                     runCatching {
                         val count = OfflineDictionaryManager.importDictionaryFromFile(applicationContext, dlDict)
-                        repository.saveDictionaryMetadata(count, dlDict.name)
+                        repository.saveDictionaryMetadata(count, dlDict.name, dlDict.absolutePath)
                         viewModel.syncDictionaryState(installed = true, wordCount = count, sourceName = dlDict.name, isIndexing = false)
                     }
                 }
@@ -1104,6 +1140,112 @@ class MainActivity : ComponentActivity() {
         )
         sm.requestPinShortcut(info, callback.intentSender)
         viewModel.setJsonStatusMessage("ok: requested launcher shortcut pin for pipe overlay")
+    }
+
+    private fun hydrateRestoredBackupAsync(bundle: com.sujan.pipe.model.FullBackupBundle) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val extras = mutableListOf<String>()
+
+            // 1. Sync background schedulers & YT tracker with restored settings/monitored apps
+            DeviceIntegrationManager.syncHourlyIndexSchedule(this@MainActivity, repository.loadHourlyAutoIndexEnabled())
+            if (repository.loadYouTubeHistoryEnabled()) {
+                YouTubeMediaSessionTracker.reloadMonitoredPackages(applicationContext)
+            } else {
+                YouTubeMediaSessionTracker.stop()
+            }
+            YouTubeWatchKeepAliveService.syncRunningState(applicationContext)
+
+            val ytTotal = OfflineYouTubeHistoryManager.getCachedOrLoadHistory(applicationContext).size
+            val ytListenerOn = OfflineYouTubeHistoryManager.isNotificationListenerEnabled(applicationContext)
+            viewModel.syncYouTubeHistoryState(
+                listenerEnabled = ytListenerOn,
+                totalCount = ytTotal,
+                trackerLive = YouTubeMediaSessionTracker.isActivelyTracking,
+                batteryUnrestricted = isIgnoringBatteryOptimizations(),
+            )
+
+            // 2. Sync Floccus bookmarks from restored source path or auto-discovered .xbel (keeping backup snapshot if offline)
+            val syncedFloccus = FloccusBookmarkManager.syncIfNeeded(
+                context = applicationContext,
+                forceReload = true,
+                autoDiscoverIfUnlinked = true,
+            )
+            viewModel.syncFloccusState(
+                bookmarks = syncedFloccus,
+                sourceLabel = repository.loadFloccusSourceLabel(),
+                lastSyncedMs = repository.loadFloccusLastSyncedMs(),
+                isSyncing = false,
+            )
+            if (syncedFloccus.isNotEmpty()) {
+                extras.add("floccus: ${syncedFloccus.size}")
+            }
+
+            // 3. Auto-load offline dictionary if not yet installed (from restored path or Download/)
+            val dictInstalledNow = OfflineDictionaryManager.isDictionaryInstalled(applicationContext)
+            val wantDict = bundle.appSettings?.dictionaryInstalled == true ||
+                !bundle.appSettings?.dictionarySourcePath.isNullOrBlank()
+            if (!dictInstalledNow) {
+                val restoredPath = bundle.appSettings?.dictionarySourcePath?.trim().orEmpty()
+                var loadedDictCount = 0
+                var loadedDictName = ""
+                var loadedDictPath = ""
+
+                if (restoredPath.isNotEmpty()) {
+                    if (restoredPath.startsWith("content://")) {
+                        runCatching {
+                            val uri = Uri.parse(restoredPath)
+                            val hint = bundle.appSettings?.dictionarySourceName?.takeIf { it != "not linked" }
+                                ?: uri.lastPathSegment?.substringAfterLast('/')
+                                ?: "pipe-dict.tsv"
+                            loadedDictCount = OfflineDictionaryManager.importDictionaryFromUri(applicationContext, uri, hint)
+                            loadedDictName = hint
+                            loadedDictPath = restoredPath
+                        }
+                    } else {
+                        val f = java.io.File(restoredPath)
+                        if (f.exists() && f.isFile && f.canRead()) {
+                            runCatching {
+                                loadedDictCount = OfflineDictionaryManager.importDictionaryFromFile(applicationContext, f)
+                                loadedDictName = f.name
+                                loadedDictPath = f.absolutePath
+                            }
+                        }
+                    }
+                }
+
+                if (loadedDictCount == 0 && (wantDict || DeviceIntegrationManager.hasAllFilesPermission(applicationContext))) {
+                    val dlCandidate = OfflineDictionaryManager.findCandidateInDownloads()
+                    if (dlCandidate != null) {
+                        runCatching {
+                            loadedDictCount = OfflineDictionaryManager.importDictionaryFromFile(applicationContext, dlCandidate)
+                            loadedDictName = dlCandidate.name
+                            loadedDictPath = dlCandidate.absolutePath
+                        }
+                    }
+                }
+
+                if (loadedDictCount > 0) {
+                    repository.saveDictionaryMetadata(loadedDictCount, loadedDictName, loadedDictPath)
+                    viewModel.syncDictionaryState(
+                        installed = true,
+                        wordCount = loadedDictCount,
+                        sourceName = loadedDictName,
+                        isIndexing = false,
+                    )
+                    extras.add("dict: $loadedDictCount words")
+                } else if (wantDict) {
+                    extras.add("dict: place pipe-dict.tsv in Download/ & tap scan")
+                }
+            } else {
+                viewModel.syncDictionaryState(installed = true)
+            }
+
+            if (extras.isNotEmpty()) {
+                val baseMsg = viewModel.uiState.value.jsonStatusMessage.orEmpty()
+                val suffix = extras.joinToString(" | ")
+                viewModel.setJsonStatusMessage(if (baseMsg.isNotBlank()) "$baseMsg ($suffix)" else "ok: restored ($suffix)")
+            }
+        }
     }
 
     private fun openDefaultAppsSettings() {

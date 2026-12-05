@@ -2,6 +2,7 @@ package com.sujan.pipe.domain
 
 import com.sujan.pipe.data.FloccusBookmarkManager
 import com.sujan.pipe.model.AppShortcutItem
+import com.sujan.pipe.model.BackupAppSettings
 import com.sujan.pipe.model.BookmarkKind
 import com.sujan.pipe.model.FloccusBookmarkItem
 import com.sujan.pipe.model.UniversalAlias
@@ -1448,16 +1449,39 @@ object QueryRouter {
 
             PromptIntentMode.FILES_ONLY -> {
                 val q = cmd.filterQuery.trim().lowercase()
+                val isRecentMode = q.isEmpty() || q == "recent" || q.startsWith("recent ")
+                val effectiveQuery = when {
+                    q == "recent" -> ""
+                    q.startsWith("recent ") -> q.removePrefix("recent ").trim()
+                    else -> q
+                }
+                val effectiveNorm = if (effectiveQuery == q) filterQueryNorm else FuzzyMatcher.normalizeForSearch(effectiveQuery)
                 storageFiles.mapNotNull { f ->
                     val uKey = "file:${f.absolutePath}"
                     val uCount = usageOf(uKey)
-                    val fScore = maxOf(FuzzyMatcher.scoreFileItemPreLowered(q, f, preNormQ = filterQueryNorm), customAliasScore(uKey, q))
-                    if (fScore > 0) {
-                        PaletteItem.FileAction(f, uKey, fScore * 10 + usageBonus(uKey), uCount)
-                    } else null
+                    if (effectiveQuery.isEmpty()) {
+                        // Empty `f` or `f recent`: show newest files first (skip folders unless there are no files)
+                        PaletteItem.FileAction(f, uKey, if (f.isDirectory) 10 else 100 + usageBonus(uKey), uCount)
+                    } else {
+                        val fScore = maxOf(
+                            FuzzyMatcher.scoreFileItemPreLowered(effectiveQuery, f, preNormQ = effectiveNorm),
+                            customAliasScore(uKey, effectiveQuery),
+                        )
+                        if (fScore > 0) {
+                            PaletteItem.FileAction(f, uKey, fScore * 10 + usageBonus(uKey), uCount)
+                        } else null
+                    }
                 }.sortedWith(
-                    if (q.isEmpty()) compareByDescending<PaletteItem.FileAction> { it.usageCount }.thenByDescending { it.rankScore }
-                    else compareByDescending<PaletteItem.FileAction> { it.rankScore }.thenByDescending { it.usageCount }
+                    if (isRecentMode) {
+                        compareBy<PaletteItem.FileAction> { it.file.isDirectory }
+                            .thenByDescending { it.file.lastModifiedMs }
+                            .thenByDescending { it.usageCount }
+                            .thenByDescending { it.rankScore }
+                    } else {
+                        compareByDescending<PaletteItem.FileAction> { it.rankScore }
+                            .thenByDescending { it.usageCount }
+                            .thenByDescending { it.file.lastModifiedMs }
+                    }
                 ).take(MAX_PALETTE_RESULTS)
             }
 
@@ -2660,12 +2684,13 @@ object QueryRouter {
     }
 
     /**
-     * Feature #4: Full v2 JSON Backup Exporter (bundles `engines`, `bookmarks`, `prefixes`,
-     * `excludedFolders`, `usageCounts`, `universalAliases`, and `whatsAppCountryCode`).
+     * Full v3 JSON Backup Exporter (bundles `engines`, `bookmarks`, `prefixes`, `excludedFolders`,
+     * `usageCounts`, `universalAliases`, `whatsAppCountryCode`, `searchHistory`, `youtubeHistory`,
+     * `floccusBookmarks`, and `appSettings`).
      */
     fun exportFullBackupToJson(bundle: FullBackupBundle): String {
         val root = JSONObject()
-        root.put("version", 2)
+        root.put("version", 3)
 
         val enginesArr = JSONArray()
         bundle.engines.forEach { e ->
@@ -2730,19 +2755,104 @@ object QueryRouter {
 
         bundle.whatsAppCountryCode?.let { root.put("whatsAppCountryCode", it) }
 
+        val historyArr = JSONArray()
+        bundle.searchHistory.forEach { h ->
+            historyArr.put(
+                JSONObject().apply {
+                    put("id", h.id)
+                    put("rawInput", h.rawInput)
+                    put("engineName", h.engineName)
+                    put("engineKeyword", h.engineKeyword)
+                    put("queryText", h.queryText)
+                    put("resolvedUrl", h.resolvedUrl)
+                    put("timestampEpochMs", h.timestampEpochMs)
+                }
+            )
+        }
+        root.put("searchHistory", historyArr)
+
+        val ytArr = JSONArray()
+        bundle.youtubeHistory.forEach { y ->
+            ytArr.put(
+                JSONObject().apply {
+                    put("id", y.id)
+                    put("videoId", y.videoId)
+                    put("title", y.title)
+                    put("channel", y.channel)
+                    put("url", y.url)
+                    put("watchedAtMs", y.watchedAtMs)
+                    put("durationMs", y.durationMs)
+                    put("positionMs", y.positionMs)
+                    put("watchCount", y.watchCount)
+                    put("sourceApp", y.sourceApp)
+                }
+            )
+        }
+        root.put("youtubeHistory", ytArr)
+
+        val floccusArr = JSONArray()
+        bundle.floccusBookmarks.forEach { fb ->
+            floccusArr.put(
+                JSONObject().apply {
+                    put("id", fb.id)
+                    put("title", fb.title)
+                    put("url", fb.url)
+                    put("folderPath", fb.folderPath)
+                }
+            )
+        }
+        root.put("floccusBookmarks", floccusArr)
+
+        bundle.appSettings?.let { s ->
+            val sObj = JSONObject()
+            s.themeMode?.let { sObj.put("themeMode", it) }
+            s.paletteChoice?.let { sObj.put("paletteChoice", it) }
+            s.historyEnabled?.let { sObj.put("historyEnabled", it) }
+            s.whatsAppFlavor?.let { sObj.put("whatsAppFlavor", it) }
+            s.preferredBrowserPackage?.let { sObj.put("preferredBrowserPackage", it) }
+            s.externalTextMode?.let { sObj.put("externalTextMode", it) }
+            s.hourlyAutoIndexEnabled?.let { sObj.put("hourlyAutoIndexEnabled", it) }
+            s.autoLaunchExactAlias?.let { sObj.put("autoLaunchExactAlias", it) }
+            s.overlayOpacity?.let { sObj.put("overlayOpacity", it.toDouble()) }
+            s.overlayDimAmount?.let { sObj.put("overlayDimAmount", it.toDouble()) }
+            s.overlayCornerRadiusDp?.let { sObj.put("overlayCornerRadiusDp", it) }
+            s.overlayBottomAnchored?.let { sObj.put("overlayBottomAnchored", it) }
+            s.overlayForceDark?.let { sObj.put("overlayForceDark", it) }
+            s.overlayShowIdleSuggestions?.let { sObj.put("overlayShowIdleSuggestions", it) }
+            s.searchBoxPrefix?.let { sObj.put("searchBoxPrefix", it) }
+            s.searchBoxPlaceholder?.let { sObj.put("searchBoxPlaceholder", it) }
+            s.showSearchBoxScopeBadge?.let { sObj.put("showSearchBoxScopeBadge", it) }
+            s.showSearchBoxMenuBtn?.let { sObj.put("showSearchBoxMenuBtn", it) }
+            s.youtubeHistoryEnabled?.let { sObj.put("youtubeHistoryEnabled", it) }
+            s.youtubeSaveThumbnails?.let { sObj.put("youtubeSaveThumbnails", it) }
+            s.youtubeResolveVideoId?.let { sObj.put("youtubeResolveVideoId", it) }
+            s.youtubeKeepAliveEnabled?.let { sObj.put("youtubeKeepAliveEnabled", it) }
+            s.youtubeMonitoredPackagesCustom?.let { sObj.put("youtubeMonitoredPackagesCustom", it) }
+            val ytPkgsArr = JSONArray()
+            s.youtubeMonitoredPackages.forEach { ytPkgsArr.put(it) }
+            sObj.put("youtubeMonitoredPackages", ytPkgsArr)
+            s.floccusSourcePath?.let { sObj.put("floccusSourcePath", it) }
+            s.floccusSourceLabel?.let { sObj.put("floccusSourceLabel", it) }
+            s.floccusUnifiedSearch?.let { sObj.put("floccusUnifiedSearch", it) }
+            s.dictionaryInstalled?.let { sObj.put("dictionaryInstalled", it) }
+            s.dictionarySourceName?.let { sObj.put("dictionarySourceName", it) }
+            s.dictionarySourcePath?.let { sObj.put("dictionarySourcePath", it) }
+            root.put("appSettings", sObj)
+        }
+
         return root.toString(2)
     }
 
     /**
-     * Feature #4: Full v2 JSON Backup Importer (backward-compatible with v1 `[...]` pipe arrays).
+     * Full v3 JSON Backup Importer (backward-compatible with v2 objects and v1 `[...]` pipe arrays).
      */
     fun importFullBackupFromJson(json: String): FullBackupBundle {
         val trimmed = json.trim()
         if (trimmed.startsWith("[")) {
-            return FullBackupBundle(engines = importEnginesFromJson(trimmed))
+            return FullBackupBundle(version = 1, engines = importEnginesFromJson(trimmed))
         }
         if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) {
-            throw IllegalArgumentException("! json must be a v2 backup object { ... } or v1 array [ ... ]")
+            throw IllegalArgumentException("! json must be a backup object { ... } or v1 array [ ... ]")
         }
 
         val root = try {
@@ -2846,6 +2956,137 @@ object QueryRouter {
             root.optString("whatsAppCountryCode", "").filter { it.isDigit() }
         } else null
 
+        val parsedSearchHistory = buildList {
+            val arr = root.optJSONArray("searchHistory")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val rawIn = o.optString("rawInput", "").trim()
+                    if (rawIn.isNotEmpty()) {
+                        add(
+                            SearchHistoryEntry(
+                                id = o.optLong("id", i.toLong()),
+                                rawInput = rawIn,
+                                engineName = o.optString("engineName", ""),
+                                engineKeyword = o.optString("engineKeyword", ""),
+                                queryText = o.optString("queryText", ""),
+                                resolvedUrl = o.optString("resolvedUrl", ""),
+                                timestampEpochMs = o.optLong("timestampEpochMs", 0L),
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        val parsedYouTubeHistory = buildList {
+            val arr = root.optJSONArray("youtubeHistory")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val title = o.optString("title", "").trim()
+                    val vid = o.optString("videoId", "").trim()
+                    val url = o.optString("url", "").trim()
+                    if (title.isNotEmpty() || vid.isNotEmpty()) {
+                        val channel = o.optString("channel", "").trim()
+                        val id = o.optString("id", "").trim().ifEmpty {
+                            if (vid.isNotEmpty()) vid else "yt_bk_$i"
+                        }
+                        add(
+                            YouTubeWatchEntry(
+                                id = id,
+                                videoId = vid,
+                                title = title.ifEmpty { "YouTube Video ($vid)" },
+                                channel = channel,
+                                url = url.ifEmpty { if (vid.isNotEmpty()) "https://www.youtube.com/watch?v=$vid" else "" },
+                                watchedAtMs = o.optLong("watchedAtMs", 0L).coerceAtLeast(0L),
+                                durationMs = o.optLong("durationMs", 0L).coerceAtLeast(0L),
+                                positionMs = o.optLong("positionMs", 0L).coerceAtLeast(0L),
+                                watchCount = o.optInt("watchCount", 1).coerceAtLeast(1),
+                                sourceApp = o.optString("sourceApp", "YouTube").ifBlank { "YouTube" },
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        val parsedFloccus = buildList {
+            val arr = root.optJSONArray("floccusBookmarks")
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val url = o.optString("url", "").trim()
+                    if (url.isNotEmpty()) {
+                        val title = o.optString("title", "").trim().ifEmpty { url }
+                        add(
+                            FloccusBookmarkItem(
+                                id = o.optString("id", "").trim().ifEmpty { "fl_bk_$i" },
+                                title = title,
+                                url = url,
+                                folderPath = o.optString("folderPath", "").trim(),
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        val settingsObj = root.optJSONObject("appSettings")
+        val parsedSettings = if (settingsObj != null) {
+            fun optStr(key: String): String? =
+                if (settingsObj.has(key) && !settingsObj.isNull(key)) settingsObj.optString(key) else null
+            fun optBool(key: String): Boolean? =
+                if (settingsObj.has(key) && !settingsObj.isNull(key)) settingsObj.optBoolean(key) else null
+            fun optFloat(key: String): Float? =
+                if (settingsObj.has(key) && !settingsObj.isNull(key)) settingsObj.optDouble(key).toFloat() else null
+            fun optIntVal(key: String): Int? =
+                if (settingsObj.has(key) && !settingsObj.isNull(key)) settingsObj.optInt(key) else null
+
+            val monitoredPkgs = buildList {
+                val arr = settingsObj.optJSONArray("youtubeMonitoredPackages")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val pkg = arr.optString(i, "").trim()
+                        if (pkg.isNotEmpty()) add(pkg)
+                    }
+                }
+            }
+
+            BackupAppSettings(
+                themeMode = optStr("themeMode"),
+                paletteChoice = optStr("paletteChoice"),
+                historyEnabled = optBool("historyEnabled"),
+                whatsAppFlavor = optStr("whatsAppFlavor"),
+                preferredBrowserPackage = optStr("preferredBrowserPackage"),
+                externalTextMode = optStr("externalTextMode"),
+                hourlyAutoIndexEnabled = optBool("hourlyAutoIndexEnabled"),
+                autoLaunchExactAlias = optBool("autoLaunchExactAlias"),
+                overlayOpacity = optFloat("overlayOpacity"),
+                overlayDimAmount = optFloat("overlayDimAmount"),
+                overlayCornerRadiusDp = optIntVal("overlayCornerRadiusDp"),
+                overlayBottomAnchored = optBool("overlayBottomAnchored"),
+                overlayForceDark = optBool("overlayForceDark"),
+                overlayShowIdleSuggestions = optBool("overlayShowIdleSuggestions"),
+                searchBoxPrefix = optStr("searchBoxPrefix"),
+                searchBoxPlaceholder = optStr("searchBoxPlaceholder"),
+                showSearchBoxScopeBadge = optBool("showSearchBoxScopeBadge"),
+                showSearchBoxMenuBtn = optBool("showSearchBoxMenuBtn"),
+                youtubeHistoryEnabled = optBool("youtubeHistoryEnabled"),
+                youtubeSaveThumbnails = optBool("youtubeSaveThumbnails"),
+                youtubeResolveVideoId = optBool("youtubeResolveVideoId"),
+                youtubeKeepAliveEnabled = optBool("youtubeKeepAliveEnabled"),
+                youtubeMonitoredPackagesCustom = optBool("youtubeMonitoredPackagesCustom"),
+                youtubeMonitoredPackages = monitoredPkgs,
+                floccusSourcePath = optStr("floccusSourcePath"),
+                floccusSourceLabel = optStr("floccusSourceLabel"),
+                floccusUnifiedSearch = optBool("floccusUnifiedSearch"),
+                dictionaryInstalled = optBool("dictionaryInstalled"),
+                dictionarySourceName = optStr("dictionarySourceName"),
+                dictionarySourcePath = optStr("dictionarySourcePath"),
+            )
+        } else null
+
         return FullBackupBundle(
             version = parsedVersion,
             engines = parsedEngines,
@@ -2855,6 +3096,10 @@ object QueryRouter {
             usageCounts = parsedUsage,
             universalAliases = parsedAliases,
             whatsAppCountryCode = parsedCountryCode,
+            searchHistory = parsedSearchHistory,
+            youtubeHistory = parsedYouTubeHistory,
+            floccusBookmarks = parsedFloccus,
+            appSettings = parsedSettings,
         )
     }
 

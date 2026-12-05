@@ -42,6 +42,30 @@ object FloccusBookmarkManager {
 
     fun peekMemoryBookmarks(): List<FloccusBookmarkItem> = memoryCache ?: emptyList()
 
+    fun getCachedOrLoadBookmarks(context: Context): List<FloccusBookmarkItem> {
+        memoryCache?.let { return it }
+        synchronized(syncLock) {
+            memoryCache?.let { return it }
+            val loaded = readCacheFileLocked(getCacheFile(context.applicationContext))
+            memoryCache = loaded
+            return loaded
+        }
+    }
+
+    /**
+     * Restores Floccus bookmarks directly from a full JSON backup bundle so all bookmarks
+     * are immediately loaded & searchable even before/without re-reading the external `.xbel` file.
+     */
+    fun restoreBackupBookmarks(context: Context, items: List<FloccusBookmarkItem>): List<FloccusBookmarkItem> {
+        val appCtx = context.applicationContext
+        val cleaned = items.filter { it.url.isNotBlank() }.distinctBy { it.url.lowercase() }
+        synchronized(syncLock) {
+            memoryCache = cleaned
+            writeCacheFileLocked(getCacheFile(appCtx), cleaned)
+            return cleaned
+        }
+    }
+
     /**
      * Auto-discovers synced Floccus `.xbel` (preferred) or `.html` bookmark files on device storage.
      * Picks the largest / most recently modified valid `.xbel` file if multiple exist.
@@ -111,7 +135,13 @@ object FloccusBookmarkManager {
         }
 
         if (sourcePath.isEmpty()) {
-            return memoryCache ?: emptyList()
+            memoryCache?.let { return it }
+            synchronized(syncLock) {
+                memoryCache?.let { return it }
+                val diskCached = readCacheFileLocked(getCacheFile(appCtx))
+                memoryCache = diskCached
+                return diskCached
+            }
         }
 
         synchronized(syncLock) {

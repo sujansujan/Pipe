@@ -73,6 +73,7 @@ object DeviceIntegrationManager {
                             isDirectory = parts[2] == "1",
                             parentName = parts[3],
                             sizeBytes = parts[4].toLongOrNull() ?: 0L,
+                            lastModifiedMs = parts.getOrNull(5)?.toLongOrNull() ?: 0L,
                         )
                     } else null
                 }.toList()
@@ -82,6 +83,116 @@ object DeviceIntegrationManager {
             memoryFileIndex = loaded
         }
         return loaded
+    }
+
+    /**
+     * Ultra-fast (<20ms) incremental refresh of common drop folders (`Download`, `Screenshots`,
+     * `Documents`, `Camera`) plus the latest `MediaStore` entries so newly downloaded PDFs, APKs,
+     * or screenshots appear at the top of `f` / `f recent` immediately without a full disk walk.
+     */
+    fun refreshRecentStorageFiles(context: Context): List<LocalFileItem> {
+        val base = getCachedStorageFiles(context)
+        if (!hasAllFilesPermission(context)) return base
+        val rootDir = Environment.getExternalStorageDirectory()
+        val rootPrefix = rootDir.absolutePath
+        val excludedPatterns = PipeRepository(context).loadExcludedFolders()
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+
+        fun isExcluded(name: String, absPath: String): Boolean {
+            if (name.startsWith(".") || absPath.contains("/Android/data") || absPath.contains("/Android/obb")) return true
+            val lowerName = name.lowercase()
+            val lowerPath = absPath.lowercase()
+            return excludedPatterns.any { pat -> lowerName == pat || lowerPath.contains("/$pat/") || lowerPath.endsWith("/$pat") }
+        }
+
+        fun relativeParent(file: File): String {
+            val parentPath = file.parentFile?.absolutePath ?: return "storage"
+            if (parentPath == rootPrefix) return "storage"
+            return if (parentPath.startsWith("$rootPrefix/")) {
+                parentPath.removePrefix("$rootPrefix/")
+            } else {
+                file.parentFile?.name ?: "storage"
+            }
+        }
+
+        val freshByPath = LinkedHashMap<String, LocalFileItem>()
+        val hotDirs = listOf(
+            File(rootDir, "Download"),
+            File(rootDir, "Downloads"),
+            File(rootDir, "Documents"),
+            File(rootDir, "Pictures/Screenshots"),
+            File(rootDir, "DCIM/Screenshots"),
+            File(rootDir, "DCIM/Camera"),
+        )
+        for (dir in hotDirs) {
+            if (!dir.exists() || !dir.isDirectory || !dir.canRead()) continue
+            val children = dir.listFiles() ?: continue
+            for (child in children) {
+                val abs = child.absolutePath
+                if (isExcluded(child.name, abs)) continue
+                val isDir = child.isDirectory
+                freshByPath[abs] = LocalFileItem(
+                    name = child.name,
+                    absolutePath = abs,
+                    isDirectory = isDir,
+                    parentName = relativeParent(child),
+                    sizeBytes = if (isDir) 0L else child.length(),
+                    lastModifiedMs = child.lastModified(),
+                )
+            }
+        }
+
+        runCatching {
+            val uri = android.provider.MediaStore.Files.getContentUri("external")
+            val projection = arrayOf(
+                android.provider.MediaStore.Files.FileColumns.DATA,
+                android.provider.MediaStore.Files.FileColumns.SIZE,
+                android.provider.MediaStore.Files.FileColumns.DATE_MODIFIED,
+            )
+            val sortOrder = "${android.provider.MediaStore.Files.FileColumns.DATE_MODIFIED} DESC"
+            context.contentResolver.query(uri, projection, null, null, sortOrder)?.use { cursor ->
+                val dataCol = cursor.getColumnIndex(android.provider.MediaStore.Files.FileColumns.DATA)
+                val sizeCol = cursor.getColumnIndex(android.provider.MediaStore.Files.FileColumns.SIZE)
+                val modCol = cursor.getColumnIndex(android.provider.MediaStore.Files.FileColumns.DATE_MODIFIED)
+                var count = 0
+                if (dataCol >= 0) {
+                    while (cursor.moveToNext() && count < 80) {
+                        val path = cursor.getString(dataCol) ?: continue
+                        val name = path.substringAfterLast('/')
+                        if (path.contains("/.") || isExcluded(name, path)) continue
+                        val f = File(path)
+                        if (!f.exists() || f.isDirectory) continue
+                        val size = if (sizeCol >= 0) cursor.getLong(sizeCol).coerceAtLeast(f.length()) else f.length()
+                        val mediaModMs = if (modCol >= 0) cursor.getLong(modCol) * 1000L else 0L
+                        val mtime = maxOf(f.lastModified(), mediaModMs)
+                        freshByPath[path] = LocalFileItem(
+                            name = f.name,
+                            absolutePath = path,
+                            isDirectory = false,
+                            parentName = relativeParent(f),
+                            sizeBytes = size,
+                            lastModifiedMs = mtime,
+                        )
+                        count++
+                    }
+                }
+            }
+        }
+
+        if (freshByPath.isEmpty()) return base
+        val merged = ArrayList<LocalFileItem>(base.size + freshByPath.size)
+        for (existing in base) {
+            val updated = freshByPath.remove(existing.absolutePath)
+            if (updated != null) {
+                merged.add(updated)
+            } else {
+                merged.add(existing)
+            }
+        }
+        merged.addAll(freshByPath.values)
+        memoryFileIndex = merged
+        return merged
     }
 
     /**
@@ -104,7 +215,7 @@ object DeviceIntegrationManager {
                         val safePath = item.absolutePath.replace('\t', ' ').replace('\n', ' ')
                         val safeParent = item.parentName.replace('\t', ' ').replace('\n', ' ')
                         val dirFlag = if (item.isDirectory) "1" else "0"
-                        writer.write("$safeName\t$safePath\t$dirFlag\t$safeParent\t${item.sizeBytes}\n")
+                        writer.write("$safeName\t$safePath\t$dirFlag\t$safeParent\t${item.sizeBytes}\t${item.lastModifiedMs}\n")
                     }
                 }
                 if (!tmpFile.renameTo(finalFile)) {
@@ -308,10 +419,12 @@ object DeviceIntegrationManager {
             val projection = arrayOf(
                 android.provider.MediaStore.Files.FileColumns.DATA,
                 android.provider.MediaStore.Files.FileColumns.SIZE,
+                android.provider.MediaStore.Files.FileColumns.DATE_MODIFIED,
             )
             context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
                 val dataCol = cursor.getColumnIndex(android.provider.MediaStore.Files.FileColumns.DATA)
                 val sizeCol = cursor.getColumnIndex(android.provider.MediaStore.Files.FileColumns.SIZE)
+                val modCol = cursor.getColumnIndex(android.provider.MediaStore.Files.FileColumns.DATE_MODIFIED)
                 if (dataCol >= 0) {
                     while (cursor.moveToNext() && results.size < 30_000) {
                         val path = cursor.getString(dataCol) ?: continue
@@ -320,6 +433,7 @@ object DeviceIntegrationManager {
                             val f = File(path)
                             if (f.exists()) {
                                 val size = if (sizeCol >= 0) cursor.getLong(sizeCol) else f.length()
+                                val mediaModMs = if (modCol >= 0) cursor.getLong(modCol) * 1000L else 0L
                                 results.add(
                                     LocalFileItem(
                                         name = f.name,
@@ -327,6 +441,7 @@ object DeviceIntegrationManager {
                                         isDirectory = f.isDirectory,
                                         parentName = computeRelativeParent(f),
                                         sizeBytes = size,
+                                        lastModifiedMs = maxOf(f.lastModified(), mediaModMs),
                                     )
                                 )
                             }
@@ -357,6 +472,7 @@ object DeviceIntegrationManager {
                     isDirectory = child.isDirectory,
                     parentName = dir.name.ifEmpty { "storage" },
                     sizeBytes = if (child.isDirectory) 0L else child.length(),
+                    lastModifiedMs = child.lastModified(),
                 )
             }
     }
@@ -399,6 +515,7 @@ object DeviceIntegrationManager {
                             isDirectory = isDir,
                             parentName = relativeParentFn(child),
                             sizeBytes = if (isDir) 0L else child.length(),
+                            lastModifiedMs = child.lastModified(),
                         )
                     )
                 }

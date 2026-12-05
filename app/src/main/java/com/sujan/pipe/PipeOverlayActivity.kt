@@ -304,6 +304,11 @@ class PipeOverlayActivity : ComponentActivity() {
                             }
                         }
                     },
+                    refreshRecentFiles = {
+                        withContext(Dispatchers.IO) {
+                            DeviceIntegrationManager.refreshRecentStorageFiles(applicationContext)
+                        }
+                    },
                     onRecordUsage = { key -> repository.incrementUsage(key) },
                     onSaveUniversalAliases = { updated -> repository.saveUniversalAliases(updated) },
                     onDispatchUrl = { rawInput, url ->
@@ -504,6 +509,7 @@ private fun SleekRaycastOverlay(
     loadShortcuts: suspend () -> List<AppShortcutItem> = { emptyList() },
     loadFloccus: suspend () -> List<FloccusBookmarkItem> = { emptyList() },
     loadFiles: suspend (String?) -> List<LocalFileItem>,
+    refreshRecentFiles: suspend () -> List<LocalFileItem> = { emptyList() },
     onRecordUsage: (String) -> Map<String, Int>,
     onSaveUniversalAliases: (List<UniversalAlias>) -> Unit = {},
     onDispatchUrl: (String, String) -> Boolean,
@@ -664,6 +670,16 @@ private fun SleekRaycastOverlay(
             dictionaryMatches = searchDictionaryOnDemand(parsedCommand.filterQuery)
         } else if (parsedCommand.mode != PromptIntentMode.DICTIONARY_ONLY && dictionaryMatches.isNotEmpty()) {
             dictionaryMatches = emptyList()
+        }
+    }
+
+    // Ultra-fast recent downloads/screenshots refresh when entering `f` / `f recent` mode
+    LaunchedEffect(parsedCommand.mode) {
+        if (parsedCommand.mode == PromptIntentMode.FILES_ONLY) {
+            val fresh = refreshRecentFiles()
+            if (fresh.isNotEmpty()) {
+                storageFiles = fresh
+            }
         }
     }
 
@@ -1164,6 +1180,7 @@ private fun SleekRaycastOverlay(
                     )
                 }
             } else {
+            val searchBarContent: @Composable () -> Unit = {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1288,7 +1305,9 @@ private fun SleekRaycastOverlay(
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
+            }
 
+            val inlineAndResultsContent: @Composable (Modifier) -> Unit = { listModifier ->
             if (aliasEditTarget != null) {
                 val target = aliasEditTarget!!
                 Spacer(Modifier.height(4.dp))
@@ -1363,20 +1382,23 @@ private fun SleekRaycastOverlay(
             }
 
             if (inlineQuickAdd == null && aliasEditTarget == null && shouldShowList && results.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(1.dp)
-                        .background(glassBorder),
-                )
-                Spacer(Modifier.height(4.dp))
+                if (!bottomAnchored) {
+                    Spacer(Modifier.height(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(glassBorder),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
 
                 val aliasByTargetKey = remember(universalAliases) {
                     universalAliases.associateBy { it.targetKey }
                 }
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = listModifier.fillMaxWidth(),
+                    reverseLayout = bottomAnchored,
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     itemsIndexed(results, key = { idx, item -> "${idx}_${item.usageKey}" }) { index, item ->
@@ -1524,6 +1546,26 @@ private fun SleekRaycastOverlay(
                         )
                     }
                 }
+
+                if (bottomAnchored) {
+                    Spacer(Modifier.height(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(glassBorder),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
+            }
+            }
+
+            if (bottomAnchored) {
+                inlineAndResultsContent(Modifier.weight(1f, fill = false))
+                searchBarContent()
+            } else {
+                searchBarContent()
+                inlineAndResultsContent(Modifier.weight(1f, fill = false))
             }
             }
         }
@@ -1858,7 +1900,7 @@ private fun SleekOverlayRow(
             val titleAnn = remember(dispName, highlightQuery, pressed, c.fg, c.accent, c.bg) {
                 buildFzfHighlightedText(dispName, highlightQuery, c.fg, c.yellow)
             }
-            val subText = "${f.parentName} - ${f.formattedSize}"
+            val subText = f.subtitleSummary
             val subAnn = remember(subText, highlightQuery, pressed, c.dim, c.accent2, c.bg) {
                 buildFzfHighlightedText(subText, highlightQuery, c.dim, c.cyan)
             }

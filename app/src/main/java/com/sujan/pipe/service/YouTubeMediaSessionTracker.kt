@@ -134,6 +134,7 @@ object YouTubeMediaSessionTracker {
 
     fun recordNotificationFallback(
         context: Context,
+        packageName: String,
         title: String,
         channel: String,
         sourceApp: String,
@@ -143,6 +144,7 @@ object YouTubeMediaSessionTracker {
             scheduler.execute {
                 val repo = PipeRepository(ctx)
                 if (!repo.loadYouTubeHistoryEnabled()) return@execute
+                if (!isPackageMonitored(repo, packageName)) return@execute
                 OfflineYouTubeHistoryManager.recordWatch(
                     context = ctx,
                     title = title,
@@ -150,6 +152,38 @@ object YouTubeMediaSessionTracker {
                     sourceApp = sourceApp,
                 )
             }
+        }
+    }
+
+    private fun isPackageMonitored(repo: PipeRepository, pkg: String): Boolean {
+        val customAllowed = if (repo.hasCustomYouTubeMonitoredPackages()) {
+            repo.loadYouTubeMonitoredPackages()
+        } else {
+            null
+        }
+        return YouTubeWatchListenerService.isPackageAllowed(pkg, customAllowed)
+    }
+
+    /**
+     * Immediately drops any currently tracked MediaControllers for packages that are no longer
+     * in the user's monitored app allowlist and re-syncs active sessions.
+     */
+    fun reloadMonitoredPackages(context: Context) {
+        val ctx = context.applicationContext
+        val repo = PipeRepository(ctx)
+        synchronized(attachLock) {
+            for ((token, pair) in trackedControllers.entries.toList()) {
+                val pkg = pair.first.packageName.orEmpty()
+                if (!isPackageMonitored(repo, pkg)) {
+                    activeSnapshots.remove(token)?.let { flushSnapshotPosition(ctx, it, force = true) }
+                    runCatching { pair.first.unregisterCallback(pair.second) }
+                    trackedControllers.remove(token)
+                }
+            }
+        }
+        refreshCheckpointTicker()
+        if (repo.loadYouTubeHistoryEnabled()) {
+            start(ctx)
         }
     }
 
@@ -204,8 +238,12 @@ object YouTubeMediaSessionTracker {
     ) {
         val ctx = context.applicationContext
         appContext = ctx
+        val repo = PipeRepository(ctx)
+        if (!repo.loadYouTubeHistoryEnabled()) return
         runCatching {
             val controller = MediaController(ctx, token)
+            val pkg = controller.packageName.orEmpty()
+            if (!isPackageMonitored(repo, pkg)) return
             registerController(ctx, controller)
             captureFromController(ctx, controller, forceBrowserYt = forceBrowserYt)
         }
@@ -227,10 +265,11 @@ object YouTubeMediaSessionTracker {
         val component = ComponentName(ctx, YouTubeWatchListenerService::class.java)
         val msm = ctx.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager ?: return 0
         val controllers = runCatching { msm.getActiveSessions(component) }.getOrNull().orEmpty()
+        val repo = PipeRepository(ctx)
         var count = 0
         for (c in controllers) {
             val pkg = c.packageName.orEmpty()
-            if (YouTubeWatchListenerService.isKnownYouTubePackage(pkg) || YouTubeWatchListenerService.isKnownBrowserPackage(pkg)) {
+            if (isPackageMonitored(repo, pkg)) {
                 registerController(ctx, c)
                 if (captureFromController(ctx, c)) count++
             }
@@ -239,8 +278,11 @@ object YouTubeMediaSessionTracker {
     }
 
     private fun syncControllers(ctx: Context, active: List<MediaController>) {
+        val repo = PipeRepository(ctx)
         val activeTokens = active.map { it.sessionToken }.toSet()
-        val staleTokens = trackedControllers.keys.filter { it !in activeTokens }
+        val staleTokens = trackedControllers.keys.filter { token ->
+            token !in activeTokens || !isPackageMonitored(repo, trackedControllers[token]?.first?.packageName.orEmpty())
+        }
         for (token in staleTokens) {
             activeSnapshots.remove(token)?.let { flushSnapshotPosition(ctx, it, force = true) }
             trackedControllers.remove(token)?.let { (ctrl, cb) ->
@@ -249,7 +291,7 @@ object YouTubeMediaSessionTracker {
         }
         for (controller in active) {
             val pkg = controller.packageName.orEmpty()
-            if (YouTubeWatchListenerService.isKnownYouTubePackage(pkg) || YouTubeWatchListenerService.isKnownBrowserPackage(pkg)) {
+            if (isPackageMonitored(repo, pkg)) {
                 registerController(ctx, controller)
                 captureFromController(ctx, controller)
             }
@@ -327,6 +369,7 @@ object YouTubeMediaSessionTracker {
 
         val token = controller.sessionToken
         val pkg = controller.packageName.orEmpty()
+        if (!isPackageMonitored(repo, pkg)) return false
         val metadata = controller.metadata
         val playbackState = controller.playbackState
         val stateCode = playbackState?.state ?: PlaybackState.STATE_NONE
@@ -372,7 +415,9 @@ object YouTubeMediaSessionTracker {
             ?: extractVideoIdFromBundle(playbackState?.extras, allowBareForIdKeys = YouTubeWatchListenerService.isKnownYouTubePackage(pkg))
             ?: ""
 
+        val isCustomSelected = repo.hasCustomYouTubeMonitoredPackages()
         val isYtApp = YouTubeWatchListenerService.isKnownYouTubePackage(pkg)
+        val isBrowser = YouTubeWatchListenerService.isKnownBrowserPackage(pkg)
         val hasRecentBrowserHint = (System.currentTimeMillis() - (browserYouTubeHints[pkg] ?: 0L)) in 0L..120_000L
         val isBrowserYt = forceBrowserYt ||
             extractedVideoId.isNotBlank() ||
@@ -380,9 +425,16 @@ object YouTubeMediaSessionTracker {
             OfflineYouTubeHistoryManager.isYouTubeUrl(artUri) ||
             album.contains("youtube", ignoreCase = true) ||
             rawTitle.endsWith(" - YouTube", ignoreCase = true) ||
-            (YouTubeWatchListenerService.isKnownBrowserPackage(pkg) && hasRecentBrowserHint)
+            (isBrowser && hasRecentBrowserHint)
 
-        if (!isYtApp && !isBrowserYt) return false
+        // If user explicitly picked a non-browser media app in custom monitored apps, allow its playback session;
+        // for browsers, still require YouTube URL/hint so non-YouTube browser tabs aren't logged.
+        val isAllowedContent = when {
+            isBrowser -> isBrowserYt
+            isCustomSelected -> true
+            else -> isYtApp
+        }
+        if (!isAllowedContent) return false
 
         val durationMs = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L
         val nowElapsed = SystemClock.elapsedRealtime()

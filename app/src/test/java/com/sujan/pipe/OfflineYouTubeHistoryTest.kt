@@ -482,4 +482,26 @@ class OfflineYouTubeHistoryTest {
         // Jan 15, 2021 UTC is around 1610723400000L (well before 2022)
         assertTrue(parsed.first().watchedAtMs in 1_610_668_800_000L..1_610_755_200_000L)
     }
+
+    @Test
+    fun `isPackageAllowed strictly enforces custom monitored package allowlist and rejects unrelated apps`() {
+        // Default mode (null custom list): only known YouTube clients are allowed, not random apps or browsers
+        assertTrue(YouTubeWatchListenerService.isPackageAllowed("com.google.android.youtube", null))
+        assertTrue(YouTubeWatchListenerService.isPackageAllowed("app.morphe.android.youtube", null))
+        assertFalse(YouTubeWatchListenerService.isPackageAllowed("com.whatsapp", null))
+        assertFalse(YouTubeWatchListenerService.isPackageAllowed("com.spotify.music", null))
+        assertFalse(YouTubeWatchListenerService.isPackageAllowed("com.nvidia.shield", null))
+        assertFalse(YouTubeWatchListenerService.isKnownBrowserPackage("com.nvidia.shield"))
+
+        // Custom mode: strictly ONLY the selected packages are allowed (even known YT apps are blocked if unchecked)
+        val customOnlyMorphe = setOf("app.morphe.android.youtube", "com.brave.browser")
+        assertTrue(YouTubeWatchListenerService.isPackageAllowed("app.morphe.android.youtube", customOnlyMorphe))
+        assertTrue(YouTubeWatchListenerService.isPackageAllowed("com.brave.browser", customOnlyMorphe))
+        assertFalse(YouTubeWatchListenerService.isPackageAllowed("com.google.android.youtube", customOnlyMorphe))
+        assertFalse(YouTubeWatchListenerService.isPackageAllowed("com.google.android.apps.youtube.music", customOnlyMorphe))
+        assertFalse(YouTubeWatchListenerService.isPackageAllowed("com.whatsapp", customOnlyMorphe))
+
+        // Empty custom allowlist blocks everything
+        assertFalse(YouTubeWatchListenerService.isPackageAllowed("com.google.android.youtube", emptySet()))
+    }
 }
