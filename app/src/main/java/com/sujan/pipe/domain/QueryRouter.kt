@@ -2690,7 +2690,7 @@ object QueryRouter {
      */
     fun exportFullBackupToJson(bundle: FullBackupBundle): String {
         val root = JSONObject()
-        root.put("version", 3)
+        root.put("version", bundle.version)
 
         val enginesArr = JSONArray()
         bundle.engines.forEach { e ->

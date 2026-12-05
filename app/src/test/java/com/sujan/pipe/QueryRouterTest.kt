@@ -647,7 +647,7 @@ class QueryRouterTest {
             LocalFileItem("newest_shot.png", "/storage/emulated/0/Pictures/Screenshots/newest_shot.png", isDirectory = false, parentName = "Pictures/Screenshots", sizeBytes = 8192L, lastModifiedMs = 8_000_000L),
         )
         val bareF = QueryRouter.buildPaletteResults(
-            rawInput = "f",
+            rawInput = "f ",
             engines = engines,
             bookmarks = bookmarks,
             contacts = emptyList(),
