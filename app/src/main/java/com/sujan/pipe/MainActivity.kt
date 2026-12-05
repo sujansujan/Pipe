@@ -992,6 +992,7 @@ class MainActivity : ComponentActivity() {
         viewModel.syncDictionaryState(installed = dictInstalled)
         val ytListenerOn = OfflineYouTubeHistoryManager.isNotificationListenerEnabled(applicationContext)
         DeviceIntegrationManager.syncHourlyIndexSchedule(this, repository.loadHourlyAutoIndexEnabled())
+        DeviceIntegrationManager.registerMediaStoreDeltaObserver(this)
 
         lifecycleScope.launch(Dispatchers.IO) {
             if (ytListenerOn) {
@@ -1054,6 +1055,11 @@ class MainActivity : ComponentActivity() {
                     browsers = browsers,
                     isIndexing = false,
                 )
+            } else if (hasFiles) {
+                val deltaFiles = DeviceIntegrationManager.syncIncrementalMediaStoreDelta(applicationContext, force = false)
+                if (deltaFiles !== cachedFiles) {
+                    viewModel.updateStorageFiles(deltaFiles)
+                }
             }
         }
     }

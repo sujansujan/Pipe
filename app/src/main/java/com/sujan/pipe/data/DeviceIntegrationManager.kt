@@ -38,8 +38,31 @@ object DeviceIntegrationManager {
     private const val FILE_INDEX_CACHE_NAME = "pipe_file_index_v1.tsv"
     private const val WORK_HOURLY_INDEX_NAME = "pipe_hourly_file_index_work"
     private const val ONE_HOUR_MS = 60 * 60 * 1000L
+    private const val MIN_DELTA_SYNC_INTERVAL_MS = 3_000L
+    private const val MEDIASTORE_DELTA_DEBOUNCE_MS = 1_500L
+    private const val MEDIASTORE_OVERLAP_SEC = 5L
 
     private val indexWriteLock = Any()
+    private val observerLock = Any()
+    private val deltaExecutor = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
+    private var pendingObserverDelta: java.util.concurrent.ScheduledFuture<*>? = null
+
+    @Volatile
+    private var mediaStoreObserverRegistered: Boolean = false
+
+    @Volatile
+    private var lastDeltaSyncElapsedMs: Long = 0L
+
+    private val hotDirLastModified = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    data class DeltaMergeResult(
+        val items: List<LocalFileItem>,
+        val addedCount: Int,
+        val updatedCount: Int,
+        val deletedCount: Int,
+    ) {
+        val hasChanges: Boolean get() = addedCount > 0 || updatedCount > 0 || deletedCount > 0
+    }
 
     @Volatile
     private var memoryFileIndex: List<LocalFileItem>? = null
@@ -86,16 +109,128 @@ object DeviceIntegrationManager {
     }
 
     /**
-     * Ultra-fast (<20ms) incremental refresh of common drop folders (`Download`, `Screenshots`,
-     * `Documents`, `Camera`) plus the latest `MediaStore` entries so newly downloaded PDFs, APKs,
-     * or screenshots appear at the top of `f` / `f recent` immediately without a full disk walk.
+     * Pure, unit-testable delta merger that applies newly discovered/modified files in [freshByPath]
+     * and prunes deleted files whose direct parent directory is inside [scannedDirPaths], while
+     * leaving all untouched entries outside the scanned hot folders intact.
      */
-    fun refreshRecentStorageFiles(context: Context): List<LocalFileItem> {
-        val base = getCachedStorageFiles(context)
-        if (!hasAllFilesPermission(context)) return base
+    internal fun mergeIncrementalDelta(
+        base: List<LocalFileItem>,
+        freshByPath: Map<String, LocalFileItem>,
+        scannedDirPaths: Set<String> = emptySet(),
+    ): DeltaMergeResult {
+        if (freshByPath.isEmpty() && scannedDirPaths.isEmpty()) {
+            return DeltaMergeResult(base, addedCount = 0, updatedCount = 0, deletedCount = 0)
+        }
+        val remaining = LinkedHashMap<String, LocalFileItem>(freshByPath)
+        val merged = ArrayList<LocalFileItem>(base.size + remaining.size)
+        var updatedCount = 0
+        var deletedCount = 0
+
+        for (existing in base) {
+            val fresh = remaining.remove(existing.absolutePath)
+            if (fresh != null) {
+                if (fresh.sizeBytes != existing.sizeBytes ||
+                    fresh.lastModifiedMs != existing.lastModifiedMs ||
+                    fresh.isDirectory != existing.isDirectory ||
+                    fresh.name != existing.name
+                ) {
+                    updatedCount++
+                }
+                merged.add(fresh)
+            } else {
+                val parentDir = existing.absolutePath.substringBeforeLast('/', "")
+                if (parentDir.isNotEmpty() && parentDir in scannedDirPaths) {
+                    deletedCount++
+                } else {
+                    merged.add(existing)
+                }
+            }
+        }
+
+        val addedCount = remaining.size
+        if (addedCount > 0) {
+            merged.addAll(remaining.values)
+        }
+        return DeltaMergeResult(
+            items = merged,
+            addedCount = addedCount,
+            updatedCount = updatedCount,
+            deletedCount = deletedCount,
+        )
+    }
+
+    /**
+     * Registers a lightweight process-lifetime `MediaStore` `ContentObserver` so newly downloaded
+     * or captured files in `Download/`, `DCIM/`, `Documents/`, and `Pictures/` are picked up
+     * incrementally within ~2 seconds instead of waiting for the next hourly full scan.
+     */
+    fun registerMediaStoreDeltaObserver(context: Context) {
+        if (mediaStoreObserverRegistered) return
+        synchronized(observerLock) {
+            if (mediaStoreObserverRegistered) return
+            val appCtx = context.applicationContext
+            val observer = object : android.database.ContentObserver(
+                android.os.Handler(android.os.Looper.getMainLooper())
+            ) {
+                override fun onChange(selfChange: Boolean) {
+                    scheduleObserverDeltaSync(appCtx)
+                }
+
+                override fun onChange(selfChange: Boolean, uri: Uri?) {
+                    scheduleObserverDeltaSync(appCtx)
+                }
+            }
+            runCatching {
+                appCtx.contentResolver.registerContentObserver(
+                    android.provider.MediaStore.Files.getContentUri("external"),
+                    true,
+                    observer,
+                )
+                mediaStoreObserverRegistered = true
+            }
+        }
+    }
+
+    private fun scheduleObserverDeltaSync(appCtx: Context) {
+        synchronized(observerLock) {
+            pendingObserverDelta?.cancel(false)
+            pendingObserverDelta = runCatching {
+                deltaExecutor.schedule(
+                    {
+                        if (hasAllFilesPermission(appCtx)) {
+                            runCatching { syncIncrementalMediaStoreDelta(appCtx, force = false) }
+                        }
+                    },
+                    MEDIASTORE_DELTA_DEBOUNCE_MS,
+                    java.util.concurrent.TimeUnit.MILLISECONDS,
+                )
+            }.getOrNull()
+        }
+    }
+
+    /**
+     * Fast incremental `MediaStore` + hot-folder (`Download/`, `DCIM/`, `Documents/`, `Pictures/`)
+     * delta check. Queries only entries with `DATE_MODIFIED >= lastDeltaSec` and checks hot folder
+     * directory mtimes (pruning deletions in changed hot folders), persisting back to disk only
+     * when changes are detected.
+     */
+    fun syncIncrementalMediaStoreDelta(
+        context: Context,
+        force: Boolean = false,
+    ): List<LocalFileItem> {
+        val appCtx = context.applicationContext
+        val base = getCachedStorageFiles(appCtx)
+        if (!hasAllFilesPermission(appCtx)) return base
+
+        val nowElapsed = android.os.SystemClock.elapsedRealtime()
+        if (!force && lastDeltaSyncElapsedMs > 0L && (nowElapsed - lastDeltaSyncElapsedMs) < MIN_DELTA_SYNC_INTERVAL_MS) {
+            return base
+        }
+
+        val repo = PipeRepository(appCtx)
         val rootDir = Environment.getExternalStorageDirectory()
         val rootPrefix = rootDir.absolutePath
-        val excludedPatterns = PipeRepository(context).loadExcludedFolders()
+        val excludedPatterns = repo.loadExcludedFolders()
             .map { it.trim().lowercase() }
             .filter { it.isNotEmpty() }
 
@@ -116,18 +251,51 @@ object DeviceIntegrationManager {
             }
         }
 
+        val nowSec = System.currentTimeMillis() / 1000L
+        val storedDeltaSec = repo.loadLastDeltaSyncSec()
+            .takeIf { it > 0L }
+            ?: (repo.loadLastIndexedTimestampMs() / 1000L)
+        val watermarkSec = (storedDeltaSec - MEDIASTORE_OVERLAP_SEC).coerceAtLeast(0L)
+
         val freshByPath = LinkedHashMap<String, LocalFileItem>()
-        val hotDirs = listOf(
+        val scannedDirPaths = HashSet<String>()
+
+        // 1. Fast hot-folder mtime check for Download/, DCIM/, Documents/, and Pictures/Screenshots
+        //    (catches .apk/.zip/.xbel/non-media downloads even before MediaStore indexes them, and prunes deletions)
+        val primaryHotDirs = listOf(
             File(rootDir, "Download"),
             File(rootDir, "Downloads"),
             File(rootDir, "Documents"),
-            File(rootDir, "Pictures/Screenshots"),
-            File(rootDir, "DCIM/Screenshots"),
+            File(rootDir, "DCIM"),
             File(rootDir, "DCIM/Camera"),
+            File(rootDir, "DCIM/Screenshots"),
+            File(rootDir, "Pictures/Screenshots"),
         )
-        for (dir in hotDirs) {
+        val dirsToCheck = LinkedHashSet<File>()
+        for (dir in primaryHotDirs) {
             if (!dir.exists() || !dir.isDirectory || !dir.canRead()) continue
+            dirsToCheck.add(dir)
+            // Also include immediate subfolders of Download, DCIM, and Documents (depth +1)
+            val dName = dir.name
+            if (dName == "Download" || dName == "DCIM" || dName == "Documents") {
+                dir.listFiles()?.forEach { sub ->
+                    if (sub.isDirectory && !isExcluded(sub.name, sub.absolutePath) && sub.canRead()) {
+                        dirsToCheck.add(sub)
+                    }
+                }
+            }
+        }
+
+        for (dir in dirsToCheck) {
+            val dirPath = dir.absolutePath
+            val dirMtime = dir.lastModified()
+            val prevDirMtime = hotDirLastModified[dirPath]
+            if (!force && prevDirMtime != null && prevDirMtime == dirMtime) {
+                continue
+            }
             val children = dir.listFiles() ?: continue
+            scannedDirPaths.add(dirPath)
+            hotDirLastModified[dirPath] = dirMtime
             for (child in children) {
                 val abs = child.absolutePath
                 if (isExcluded(child.name, abs)) continue
@@ -143,6 +311,8 @@ object DeviceIntegrationManager {
             }
         }
 
+        // 2. Indexed MediaStore SQL delta query (`DATE_MODIFIED >= watermarkSec`) prioritizing
+        //    Downloads/, DCIM/, Documents/, and Pictures/ (falls back to recent 100 on first run)
         runCatching {
             val uri = android.provider.MediaStore.Files.getContentUri("external")
             val projection = arrayOf(
@@ -150,14 +320,34 @@ object DeviceIntegrationManager {
                 android.provider.MediaStore.Files.FileColumns.SIZE,
                 android.provider.MediaStore.Files.FileColumns.DATE_MODIFIED,
             )
+            val selection: String?
+            val selectionArgs: Array<String>?
+            val maxRows: Int
+            if (watermarkSec > 0L) {
+                selection = "${android.provider.MediaStore.Files.FileColumns.DATE_MODIFIED} >= ?"
+                selectionArgs = arrayOf(watermarkSec.toString())
+                maxRows = 250
+            } else {
+                selection = "${android.provider.MediaStore.Files.FileColumns.DATA} LIKE ? OR " +
+                    "${android.provider.MediaStore.Files.FileColumns.DATA} LIKE ? OR " +
+                    "${android.provider.MediaStore.Files.FileColumns.DATA} LIKE ? OR " +
+                    "${android.provider.MediaStore.Files.FileColumns.DATA} LIKE ?"
+                selectionArgs = arrayOf(
+                    "$rootPrefix/Download%",
+                    "$rootPrefix/DCIM/%",
+                    "$rootPrefix/Documents/%",
+                    "$rootPrefix/Pictures/%",
+                )
+                maxRows = 120
+            }
             val sortOrder = "${android.provider.MediaStore.Files.FileColumns.DATE_MODIFIED} DESC"
-            context.contentResolver.query(uri, projection, null, null, sortOrder)?.use { cursor ->
+            appCtx.contentResolver.query(uri, projection, selection, selectionArgs, sortOrder)?.use { cursor ->
                 val dataCol = cursor.getColumnIndex(android.provider.MediaStore.Files.FileColumns.DATA)
                 val sizeCol = cursor.getColumnIndex(android.provider.MediaStore.Files.FileColumns.SIZE)
                 val modCol = cursor.getColumnIndex(android.provider.MediaStore.Files.FileColumns.DATE_MODIFIED)
                 var count = 0
                 if (dataCol >= 0) {
-                    while (cursor.moveToNext() && count < 80) {
+                    while (cursor.moveToNext() && count < maxRows) {
                         val path = cursor.getString(dataCol) ?: continue
                         val name = path.substringAfterLast('/')
                         if (path.contains("/.") || isExcluded(name, path)) continue
@@ -180,19 +370,57 @@ object DeviceIntegrationManager {
             }
         }
 
-        if (freshByPath.isEmpty()) return base
-        val merged = ArrayList<LocalFileItem>(base.size + freshByPath.size)
-        for (existing in base) {
-            val updated = freshByPath.remove(existing.absolutePath)
-            if (updated != null) {
-                merged.add(updated)
-            } else {
-                merged.add(existing)
+        lastDeltaSyncElapsedMs = nowElapsed
+        repo.saveLastDeltaSyncSec(nowSec)
+
+        if (freshByPath.isEmpty() && scannedDirPaths.isEmpty()) return base
+
+        synchronized(indexWriteLock) {
+            val currentBase = memoryFileIndex ?: base
+            val delta = mergeIncrementalDelta(currentBase, freshByPath, scannedDirPaths)
+            if (delta.hasChanges) {
+                memoryFileIndex = delta.items
+                writeFileIndexCacheLocked(appCtx, delta.items, updateFullTimestamp = false)
             }
+            return delta.items
         }
-        merged.addAll(freshByPath.values)
-        memoryFileIndex = merged
-        return merged
+    }
+
+    /**
+     * Convenience entry point used when opening `f` / `f recent` mode; runs a forced incremental
+     * `MediaStore` + hot-folder delta check so newly saved files show up immediately.
+     */
+    fun refreshRecentStorageFiles(context: Context): List<LocalFileItem> =
+        syncIncrementalMediaStoreDelta(context, force = true)
+
+    private fun writeFileIndexCacheLocked(
+        context: Context,
+        items: List<LocalFileItem>,
+        updateFullTimestamp: Boolean,
+    ) {
+        runCatching {
+            val tmpFile = File(context.filesDir, "$FILE_INDEX_CACHE_NAME.tmp")
+            val finalFile = File(context.filesDir, FILE_INDEX_CACHE_NAME)
+            tmpFile.bufferedWriter(Charsets.UTF_8).use { writer ->
+                for (item in items) {
+                    val safeName = item.name.replace('\t', ' ').replace('\n', ' ')
+                    val safePath = item.absolutePath.replace('\t', ' ').replace('\n', ' ')
+                    val safeParent = item.parentName.replace('\t', ' ').replace('\n', ' ')
+                    val dirFlag = if (item.isDirectory) "1" else "0"
+                    writer.write("$safeName\t$safePath\t$dirFlag\t$safeParent\t${item.sizeBytes}\t${item.lastModifiedMs}\n")
+                }
+            }
+            if (!tmpFile.renameTo(finalFile)) {
+                tmpFile.copyTo(finalFile, overwrite = true)
+                tmpFile.delete()
+            }
+            PipeRepository(context).saveLastIndexedMetadata(
+                timestampMs = System.currentTimeMillis(),
+                fileCount = items.count { !it.isDirectory },
+                folderCount = items.count { it.isDirectory },
+                updateFullTimestamp = updateFullTimestamp,
+            )
+        }
     }
 
     /**
@@ -206,28 +434,9 @@ object DeviceIntegrationManager {
         synchronized(indexWriteLock) {
             val fresh = scanStorageFiles(context, bookmarks, scopedFolderPath = null)
             memoryFileIndex = fresh
-            runCatching {
-                val tmpFile = File(context.filesDir, "$FILE_INDEX_CACHE_NAME.tmp")
-                val finalFile = File(context.filesDir, FILE_INDEX_CACHE_NAME)
-                tmpFile.bufferedWriter(Charsets.UTF_8).use { writer ->
-                    for (item in fresh) {
-                        val safeName = item.name.replace('\t', ' ').replace('\n', ' ')
-                        val safePath = item.absolutePath.replace('\t', ' ').replace('\n', ' ')
-                        val safeParent = item.parentName.replace('\t', ' ').replace('\n', ' ')
-                        val dirFlag = if (item.isDirectory) "1" else "0"
-                        writer.write("$safeName\t$safePath\t$dirFlag\t$safeParent\t${item.sizeBytes}\t${item.lastModifiedMs}\n")
-                    }
-                }
-                if (!tmpFile.renameTo(finalFile)) {
-                    tmpFile.copyTo(finalFile, overwrite = true)
-                    tmpFile.delete()
-                }
-                PipeRepository(context).saveLastIndexedMetadata(
-                    timestampMs = System.currentTimeMillis(),
-                    fileCount = fresh.count { !it.isDirectory },
-                    folderCount = fresh.count { it.isDirectory },
-                )
-            }
+            hotDirLastModified.clear()
+            lastDeltaSyncElapsedMs = android.os.SystemClock.elapsedRealtime()
+            writeFileIndexCacheLocked(context, fresh, updateFullTimestamp = true)
             return fresh
         }
     }

@@ -306,7 +306,12 @@ class PipeOverlayActivity : ComponentActivity() {
                     },
                     refreshRecentFiles = {
                         withContext(Dispatchers.IO) {
-                            DeviceIntegrationManager.refreshRecentStorageFiles(applicationContext)
+                            DeviceIntegrationManager.syncIncrementalMediaStoreDelta(applicationContext, force = true)
+                        }
+                    },
+                    syncDeltaFiles = {
+                        withContext(Dispatchers.IO) {
+                            DeviceIntegrationManager.syncIncrementalMediaStoreDelta(applicationContext, force = false)
                         }
                     },
                     onRecordUsage = { key -> repository.incrementUsage(key) },
@@ -510,6 +515,7 @@ private fun SleekRaycastOverlay(
     loadFloccus: suspend () -> List<FloccusBookmarkItem> = { emptyList() },
     loadFiles: suspend (String?) -> List<LocalFileItem>,
     refreshRecentFiles: suspend () -> List<LocalFileItem> = { emptyList() },
+    syncDeltaFiles: suspend () -> List<LocalFileItem> = { emptyList() },
     onRecordUsage: (String) -> Map<String, Int>,
     onSaveUniversalAliases: (List<UniversalAlias>) -> Unit = {},
     onDispatchUrl: (String, String) -> Boolean,
@@ -798,6 +804,11 @@ private fun SleekRaycastOverlay(
             installedApps = loadedApps
             appShortcuts = loadedShortcuts
             storageFiles = loadedFiles
+        }
+        // 3. Fast incremental MediaStore + Download/DCIM/Documents delta check so newly saved files appear in seconds
+        val deltaFiles = syncDeltaFiles()
+        if (deltaFiles.isNotEmpty() && deltaFiles !== storageFiles) {
+            storageFiles = deltaFiles
         }
     }
 
