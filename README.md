@@ -27,17 +27,13 @@
 
 ## Screenshots
 
-> _Screenshots coming soon — add captures into `docs/screenshots/` to display them here._
-
-<!--
 | Floating Overlay (Bottom-Anchored) | Recent Files (`f recent`) | T9 Calculator (`=`) |
 | :---: | :---: | :---: |
-| ![Overlay](docs/screenshots/01-overlay-bottom.png) | ![Recent Files](docs/screenshots/02-recent-files.png) | ![Calculator](docs/screenshots/03-calculator.png) |
+| <img src="docs/screenshots/01-overlay-bottom.jpg" width="240" alt="Floating overlay docked above keyboard" /> | <img src="docs/screenshots/02-recent-files.jpg" width="240" alt="Recent files sorted newest first" /> | <img src="docs/screenshots/03-calculator.jpg" width="240" alt="Built-in T9 calculator" /> |
 
-| YouTube Watch History (`yth`) | Offline Dictionary (`def`) | Settings & Themes |
+| YouTube Watch History (`yth`) | Offline Dictionary (`def`) | Overlay Settings |
 | :---: | :---: | :---: |
-| ![YouTube History](docs/screenshots/04-youtube-history.png) | ![Dictionary](docs/screenshots/05-dictionary.png) | ![Settings](docs/screenshots/06-settings.png) |
--->
+| <img src="docs/screenshots/04-youtube-history.jpg" width="240" alt="Local YouTube watch history with resume timestamps" /> | <img src="docs/screenshots/05-dictionary.jpg" width="240" alt="On-demand offline dictionary" /> | <img src="docs/screenshots/06-settings.jpg" width="240" alt="Pipe overlay settings" /> |
 
 ---
 
