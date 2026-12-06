@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
@@ -440,7 +441,7 @@ class PipeOverlayActivity : ComponentActivity() {
                 WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
                     WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             } else {
-                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
+                WindowManager.LayoutParams.SOFT_INPUT_STATE_UNCHANGED or
                     WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
             }
         )
@@ -549,6 +550,8 @@ private fun SleekRaycastOverlay(
     val coroutineScope = rememberCoroutineScope()
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val windowInfo = LocalWindowInfo.current
+    var focusedLaunchNonce by remember { mutableStateOf(-1L) }
 
     var input by remember(launchNonce, initialQuery) {
         mutableStateOf(TextFieldValue(initialQuery, TextRange(initialQuery.length)))
@@ -606,6 +609,14 @@ private fun SleekRaycastOverlay(
         aliasEditTarget = null
         errorMsg = null
         statusMsg = null
+    }
+
+    // Single authoritative focus/IME trigger: waits until the overlay window actually has focus
+    // and fires strictly once per launchNonce, preventing Android's stateAlwaysVisible + restartInput
+    // double-open bounce.
+    LaunchedEffect(launchNonce, windowInfo.isWindowFocused) {
+        if (!windowInfo.isWindowFocused || focusedLaunchNonce == launchNonce) return@LaunchedEffect
+        focusedLaunchNonce = launchNonce
         runCatching {
             if (initialOpenCalcMode) {
                 focusManager.clearFocus(force = true)
@@ -777,16 +788,8 @@ private fun SleekRaycastOverlay(
     }
 
     LaunchedEffect(Unit) {
-        // 1. Trigger keyboard and synchronized 185ms FastOutSlowIn entrance simultaneously on Frame #1
-        //    (unless launched directly into built-in T9 Calculator mode from the widget `[=]` button)
-        runCatching {
-            if (initialOpenCalcMode) {
-                keyboardController?.hide()
-            } else {
-                focusRequester.requestFocus()
-                keyboardController?.show()
-            }
-        }
+        // 1. Run synchronized 185ms FastOutSlowIn entrance animation (focus & IME are handled once
+        //    in the window-focused LaunchedEffect above so the keyboard never double-opens)
         enterAnim.animateTo(
             targetValue = 1f,
             animationSpec = tween(durationMillis = 185, easing = FastOutSlowInEasing),
