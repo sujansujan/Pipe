@@ -12,6 +12,8 @@ import java.util.TimeZone
  * Google Takeout JSON/HTML, NewPipe, PipePipe, LibreTube, Grayjay, FreeTube NDJSON, Pipe JSON/TSV, and CSV.
  */
 object YouTubeHistoryParser {
+
+    private const val MAX_STORED_ENTRIES = 50_000
     private val HTML_ANCHOR_REGEX = Regex(
         "<a\\s+[^>]*href=\"(https?://(?:www\\.|m\\.)?(?:youtube\\.com|youtu\\.be)[^\"]+)\"[^>]*>(.*?)</a>",
         setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
@@ -315,7 +317,7 @@ object YouTubeHistoryParser {
                 val parts = line.split('\t')
                 // Pipe native 11-column TSV format
                 if (parts.size >= 10 && parts[5].toLongOrNull() != null) {
-                    parseTsvLine(line)?.let { out.add(it) }
+                    OfflineYouTubeHistoryManager.parseTsvLine(line)?.let { out.add(it) }
                     continue
                 }
                 // Generic TSV: url \t title [\t channel] OR title \t url [\t channel]
@@ -378,9 +380,6 @@ object YouTubeHistoryParser {
         root.put("watchHistory", arr)
         return root.toString(2)
     }
-
-    /**
-     * Peeks an already-decoded thumbnail in RAM without touching disk (safe on the UI thread).
 
     fun cleanVideoTitle(raw: String): String {
         var t = raw.trim()

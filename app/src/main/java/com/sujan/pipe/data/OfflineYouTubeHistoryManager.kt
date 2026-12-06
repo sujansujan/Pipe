@@ -65,7 +65,12 @@ object OfflineYouTubeHistoryManager {
     private val failedResolveTimestamps = java.util.concurrent.ConcurrentHashMap<String, Long>()
     private const val FAILED_RESOLVE_COOLDOWN_MS = 20_000L
 
-    typealias YouTubeSearchCandidate = YouTubeVideoIdResolver.YouTubeSearchCandidate
+    data class YouTubeSearchCandidate(
+        val videoId: String,
+        val title: String,
+        val channel: String = "",
+        val durationMs: Long = 0L,
+    )
 
     private data class PendingLinkHint(
         val videoId: String,

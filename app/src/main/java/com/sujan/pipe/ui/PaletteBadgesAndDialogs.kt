@@ -625,6 +625,7 @@ fun AsciiLivePreviewLine(
     }
 }
 
+/**
  * Grid-snapped Image Thumbnail Badge (`4x2` cells) using `CellBitmapImage` per `ascii-app` Section 5.
  * Tapping opens `AsciiImagePreviewDialog`.
  */

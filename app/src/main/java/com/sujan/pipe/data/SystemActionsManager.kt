@@ -2,6 +2,7 @@ package com.sujan.pipe.data
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 
 /**
  * Launches Android system settings shortcuts, countdown timers, and system alarms.
@@ -111,12 +112,4 @@ object SystemActionsManager {
             true
         }.getOrDefault(false)
     }
-
-    /**
-     * Opens a local file or directory on the device:
-     * - For DIRECTORIES: NEVER uses `FileProvider` (which causes `read failed: EISDIR` in MiXplorer).
-     *   Instead, relaxes `StrictMode.VmPolicy` and passes a real `file://` URI (`Uri.fromFile(file)`)
-     *   with `"resource/folder"` to MiXplorer / third-party file managers, or a `DocumentsContract`
-     *   `com.android.externalstorage.documents` directory URI to Android's DocumentsUI.
-     * - For FILES: Uses `FileProvider` `content://` URI with the file's MIME type.
 }

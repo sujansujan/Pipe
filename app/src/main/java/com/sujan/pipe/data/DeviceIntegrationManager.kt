@@ -17,8 +17,6 @@ import com.sujan.pipe.model.SystemSettingShortcut
  */
 object DeviceIntegrationManager {
 
-    typealias DeltaMergeResult = FileIndexManager.DeltaMergeResult
-
     // --- Files & Storage Indexing ---
     fun hasAllFilesPermission(context: Context): Boolean = FileIndexManager.hasAllFilesPermission(context)
     fun peekMemoryStorageFiles(): List<LocalFileItem> = FileIndexManager.peekMemoryStorageFiles()
@@ -27,7 +25,7 @@ object DeviceIntegrationManager {
         base: List<LocalFileItem>,
         freshByPath: Map<String, LocalFileItem>,
         scannedDirPaths: Set<String> = emptySet(),
-    ): DeltaMergeResult = FileIndexManager.mergeIncrementalDelta(base, freshByPath, scannedDirPaths)
+    ): FileIndexManager.DeltaMergeResult = FileIndexManager.mergeIncrementalDelta(base, freshByPath, scannedDirPaths)
     fun registerMediaStoreDeltaObserver(context: Context) = FileIndexManager.registerMediaStoreDeltaObserver(context)
     fun syncIncrementalMediaStoreDelta(context: Context, force: Boolean = false): List<LocalFileItem> =
         FileIndexManager.syncIncrementalMediaStoreDelta(context, force)

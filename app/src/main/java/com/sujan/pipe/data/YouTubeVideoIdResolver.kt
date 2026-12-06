@@ -9,19 +9,13 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.util.zip.GZIPInputStream
 
 /**
  * Optional online YouTube video ID resolver (InnerTube search + ytInitialData HTML fallback)
  * used to attach exact 11-character video IDs for &t= timestamp resume links.
  */
 object YouTubeVideoIdResolver {
-    data class YouTubeSearchCandidate(
-        val videoId: String,
-        val title: String,
-        val channel: String = "",
-        val durationMs: Long = 0L,
-    )
-
     private val YT_ID_REGEX = Regex("^[A-Za-z0-9_-]{11}$")
 
     fun lookupVideoIdOnline(
@@ -39,7 +33,7 @@ object YouTubeVideoIdResolver {
         return pickBestVideoIdCandidate(htmlCandidates, title, channel, durationMs)
     }
 
-    private fun fetchInnerTubeCandidates(query: String): List<YouTubeSearchCandidate> = runCatching {
+    private fun fetchInnerTubeCandidates(query: String): List<OfflineYouTubeHistoryManager.YouTubeSearchCandidate> = runCatching {
         val payload = JSONObject().apply {
             put(
                 "context",
@@ -82,7 +76,7 @@ object YouTubeVideoIdResolver {
         }
     }.getOrDefault(emptyList())
 
-    private fun fetchHtmlSearchCandidates(query: String): List<YouTubeSearchCandidate> = runCatching {
+    private fun fetchHtmlSearchCandidates(query: String): List<OfflineYouTubeHistoryManager.YouTubeSearchCandidate> = runCatching {
         val encoded = URLEncoder.encode(query.trim(), StandardCharsets.UTF_8.name())
         val conn = (URL("https://www.youtube.com/results?search_query=$encoded").openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
@@ -107,7 +101,7 @@ object YouTubeVideoIdResolver {
         }
     }.getOrDefault(emptyList())
 
-    fun parseHtmlSearchCandidates(html: String): List<YouTubeSearchCandidate> {
+    fun parseHtmlSearchCandidates(html: String): List<OfflineYouTubeHistoryManager.YouTubeSearchCandidate> {
         val marker = "var ytInitialData = "
         val idx = html.indexOf(marker)
         if (idx < 0) return emptyList()
@@ -117,8 +111,8 @@ object YouTubeVideoIdResolver {
         return parseInnerTubeSearchCandidates(html.substring(start, end))
     }
 
-    fun parseInnerTubeSearchCandidates(rawJson: String): List<YouTubeSearchCandidate> {
-        val out = ArrayList<YouTubeSearchCandidate>()
+    fun parseInnerTubeSearchCandidates(rawJson: String): List<OfflineYouTubeHistoryManager.YouTubeSearchCandidate> {
+        val out = ArrayList<OfflineYouTubeHistoryManager.YouTubeSearchCandidate>()
         runCatching {
             val root = JSONObject(rawJson)
             val sections = root
@@ -145,7 +139,7 @@ object YouTubeVideoIdResolver {
                         .ifBlank { extractRunsText(vr.optJSONObject("shortBylineText")) }
                     val durText = vr.optJSONObject("lengthText")?.optString("simpleText", "").orEmpty()
                     val durMs = parseDurationTextToMs(durText)
-                    out.add(YouTubeSearchCandidate(vid, title, channel, durMs))
+                    out.add(OfflineYouTubeHistoryManager.YouTubeSearchCandidate(vid, title, channel, durMs))
                     if (out.size >= 15) return out
                 }
             }
@@ -181,7 +175,7 @@ object YouTubeVideoIdResolver {
      * and duration proximity.
      */
     fun pickBestVideoIdCandidate(
-        candidates: List<YouTubeSearchCandidate>,
+        candidates: List<OfflineYouTubeHistoryManager.YouTubeSearchCandidate>,
         targetTitle: String,
         targetChannel: String,
         targetDurationMs: Long,
@@ -237,9 +231,4 @@ object YouTubeVideoIdResolver {
         }
         return if (bestScore >= 300) bestVid else candidates.firstOrNull()?.videoId
     }
-
-    /**
-     * Upserts a single live watch event cleanly:
-     * - Matches existing entry by `videoId` OR by normalized `title + channel` (upgrading placeholder titles or missing videoIds!).
-     * - Only increments `watchCount` when re-watched after [SESSION_REWATCH_WINDOW_MS] (10m) or after another video played in between.
 }

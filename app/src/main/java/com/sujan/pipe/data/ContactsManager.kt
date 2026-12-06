@@ -73,20 +73,6 @@ object ContactsManager {
         return loadDeviceContacts(context)
     }
 
-    /**
-     * Scans device storage using a Two-Phase Breadth-First strategy:
-     * - Phase 1 collects ALL folders up to depth 5 across internal storage first, guaranteeing
-     *   that every folder on the phone is searchable via `f <query>` even when `Download` has thousands of files.
-     * - Phase 2 collects files with a per-directory cap so no single folder monopolizes the index.
-     */
-    /**
-     * Comprehensive Full-Storage Indexer:
-     * 1. Queries Android's `MediaStore.Files.getContentUri("external")` for all indexed files/folders.
-     * 2. Walks `/storage/emulated/0` recursively with unlimited depth (up to depth 14, max 25,000 items),
-     *    skipping only `/storage/emulated/0/Android/data` and `/storage/emulated/0/Android/obb` cache blobs.
-     * 3. Stores relative parent paths (e.g. `Documents/Legal/Nagarikata`) so searching a folder name
-     *    surfaces both the folder and every file inside it, and searching `sasu ama.jpg` finds it anywhere on the phone.
-
     fun hasWriteContactsPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CONTACTS) ==
             PackageManager.PERMISSION_GRANTED
@@ -234,7 +220,6 @@ object ContactsManager {
         }
         return openUrlExcludingSelf(context, waMeUrl)
     }
-
-    /**
-     * Feature #1: Launches a deep Android system settings screen (`Settings.ACTION_*`) with safe fallbacks.
+        return AppLauncherManager.openUrlExcludingSelf(context, waMeUrl)
+    }
 }
