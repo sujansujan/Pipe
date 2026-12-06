@@ -1,6 +1,7 @@
 package com.sujan.pipe.data
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -218,8 +219,6 @@ object ContactsManager {
         } else {
             "https://wa.me/$normalizedDigits"
         }
-        return openUrlExcludingSelf(context, waMeUrl)
-    }
         return AppLauncherManager.openUrlExcludingSelf(context, waMeUrl)
     }
 }
