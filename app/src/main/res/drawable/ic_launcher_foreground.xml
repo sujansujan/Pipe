@@ -1,8 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:fillColor="#FFBD93F9" android:pathData="M21,33h6v6h-6zM27,39h6v6h-6zM33,45h6v6h-6zM39,51h6v6h-6zM33,57h6v6h-6zM27,63h6v6h-6zM21,69h6v6h-6z"/>
-    <path android:fillColor="#FFFF79C6" android:pathData="M57,69h6v6h-6zM63,69h6v6h-6zM69,69h6v6h-6zM75,69h6v6h-6zM81,69h6v6h-6z"/>
+
+    <!-- Soft ambient paper shadows (offset +0.9, +1.4 for subtle flat-lay depth) -->
+    <path
+        android:fillColor="#201A271D"
+        android:pathData="M33.9,34.4 L42.0,34.4 L63.5,51.6 L63.5,59.2 L42.0,76.4 L33.9,76.4 L33.9,68.2 L49.4,55.4 L33.9,42.6 Z" />
+    <path
+        android:fillColor="#201A271D"
+        android:pathData="M68.9,34.4 L76.4,34.4 L76.4,76.4 L68.9,76.4 Z" />
+
+    <!-- Deep pine-green recessed inner origami folds (upper & lower recessed paper faces) -->
+    <path
+        android:fillColor="#FF2E4A28"
+        android:pathData="M33.0,33.0 L56.5,51.8 L48.8,54.0 L33.0,41.2 Z" />
+    <path
+        android:fillColor="#FF264021"
+        android:pathData="M33.0,75.0 L33.0,66.8 L48.8,54.0 L56.5,56.2 Z" />
+
+    <!-- Center tucked origami crease shadow where lower ribbon passes behind upper ribbon -->
+    <path
+        android:fillColor="#FF1E341A"
+        android:pathData="M48.8,54.0 L56.0,48.2 L60.2,54.0 L56.0,59.8 Z" />
+
+    <!-- Lower folded sage-moss ribbon -->
+    <path
+        android:fillColor="#FF688C4B"
+        android:pathData="M33.0,75.0 L41.1,75.0 L62.6,57.8 L56.4,52.8 L39.0,66.8 Z" />
+    <!-- Subtle lit crease edge along lower ribbon fold -->
+    <path
+        android:fillColor="#FF799D5A"
+        android:pathData="M33.0,75.0 L39.0,66.8 L56.4,52.8 L57.2,53.5 L39.8,67.5 L34.2,75.0 Z" />
+
+    <!-- Clean fold shadow cast by upper ribbon onto lower ribbon (clipped tightly inside lower ribbon) -->
+    <path
+        android:fillColor="#2E1A271D"
+        android:pathData="M53.5,55.1 L56.4,52.8 L62.6,57.8 L60.6,59.4 L54.6,54.6 Z" />
+
+    <!-- Upper folded sage-moss ribbon (primary lit face, folds cleanly to right apex) -->
+    <path
+        android:fillColor="#FF769A56"
+        android:pathData="M33.0,33.0 L41.1,33.0 L62.6,50.2 L62.6,57.8 L39.0,39.0 Z" />
+    <!-- Crisp sunlit paper ridge along upper outer fold -->
+    <path
+        android:fillColor="#FF89AD69"
+        android:pathData="M33.0,33.0 L41.1,33.0 L62.6,50.2 L62.6,51.4 L40.6,34.0 L34.2,34.0 Z" />
+
+    <!-- Vertical terracotta pipe bar `|` (equal 42dp height to chevron) -->
+    <path
+        android:fillColor="#FFC06E35"
+        android:pathData="M68.0,33.0 L75.5,33.0 L75.5,75.0 L68.0,75.0 Z" />
+    <!-- Subtle top/left sunlit paper edge on `|` bar -->
+    <path
+        android:fillColor="#FFD07F46"
+        android:pathData="M68.0,33.0 L75.5,33.0 L75.5,33.9 L68.9,33.9 L68.9,75.0 L68.0,75.0 Z" />
+    <!-- Subtle right/bottom shaded paper edge on `|` bar -->
+    <path
+        android:fillColor="#FFAD5E28"
+        android:pathData="M74.7,33.0 L75.5,33.0 L75.5,75.0 L68.0,75.0 L68.0,74.2 L74.7,74.2 Z" />
 </vector>
