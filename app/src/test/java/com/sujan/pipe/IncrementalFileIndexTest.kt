@@ -6,6 +6,7 @@ import com.sujan.pipe.domain.BackupSerializer
 import com.sujan.pipe.domain.PaletteItem
 import com.sujan.pipe.domain.QueryRouter
 import com.sujan.pipe.model.BackupAppSettings
+import com.sujan.pipe.model.BookmarkKind
 import com.sujan.pipe.model.ContactItem
 import com.sujan.pipe.model.DefaultEngines
 import com.sujan.pipe.model.FullBackupBundle
@@ -190,7 +191,7 @@ class IncrementalFileIndexTest {
         val appKeep = InstalledAppItem("Firefox", "org.mozilla.firefox")
         val appHide = InstalledAppItem("Files Junk", "com.example.junk")
         val contactHide = ContactItem("1", "Spam Caller", "+9779800000000")
-        val bmHide = PipeBookmark("bm1", "secret", "Secret Note", "https://example.com")
+        val bmHide = PipeBookmark("bm1", "secret", "Secret Note", "https://example.com", BookmarkKind.LINK)
 
         val hidden = setOf(
             "file:${fileHide.absolutePath}",
@@ -250,19 +251,19 @@ class IncrementalFileIndexTest {
     fun `BackupSerializer v3 round-trips excludedExtensions and hiddenItemKeys`() {
         val original = FullBackupBundle(
             engines = DefaultEngines.LIST,
+            excludedFolders = listOf("/storage/emulated/0/Audiobooks/!Smart", ".thumbnails"),
             appSettings = BackupAppSettings(
-                excludedFolders = listOf("/storage/emulated/0/Audiobooks/!Smart", ".thumbnails"),
                 excludedExtensions = listOf("dat", "tmp", "sabp.dat"),
                 hiddenItemKeys = listOf("file:/storage/emulated/0/Download/junk.dat", "app:com.example.bloat"),
             ),
         )
         val json = BackupSerializer.exportFullBackupToJson(original)
         val restored = BackupSerializer.importFullBackupFromJson(json)
-        assertEquals(listOf("/storage/emulated/0/Audiobooks/!Smart", ".thumbnails"), restored.appSettings.excludedFolders)
-        assertEquals(listOf("dat", "tmp", "sabp.dat"), restored.appSettings.excludedExtensions)
+        assertEquals(listOf("/storage/emulated/0/Audiobooks/!Smart", ".thumbnails"), restored.excludedFolders)
+        assertEquals(listOf("dat", "tmp", "sabp.dat"), restored.appSettings?.excludedExtensions)
         assertEquals(
             listOf("file:/storage/emulated/0/Download/junk.dat", "app:com.example.bloat"),
-            restored.appSettings.hiddenItemKeys,
+            restored.appSettings?.hiddenItemKeys,
         )
     }
 
