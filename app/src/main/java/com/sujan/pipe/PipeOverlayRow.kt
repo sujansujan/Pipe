@@ -103,6 +103,8 @@ import com.sujan.pipe.model.SystemSettingShortcut
 import com.sujan.pipe.model.UniversalAlias
 import com.sujan.pipe.model.WhatsAppFlavor
 import com.sujan.pipe.model.YouTubeWatchEntry
+import com.sujan.pipe.ui.AsciiBracketIconButton
+import com.sujan.pipe.ui.AsciiCategoryIconBadge
 import com.sujan.pipe.ui.AsciiContactAvatar
 import com.sujan.pipe.ui.AsciiFaviconBadge
 import com.sujan.pipe.ui.AsciiFileTypeBadge
@@ -110,6 +112,7 @@ import com.sujan.pipe.ui.AsciiDictionaryDetailDialog
 import com.sujan.pipe.ui.AsciiImagePreviewDialog
 import com.sujan.pipe.ui.AsciiThumbnailBadge
 import com.sujan.pipe.ui.AsciiYouTubeThumbBadge
+import com.sujan.pipe.ui.PipeActionGlyph
 import com.sujan.pipe.ui.QuickAddInlineCard
 import com.sujan.pipe.ui.ascii.AsciiButton
 import com.sujan.pipe.ui.ascii.AsciiText
@@ -210,6 +213,18 @@ internal fun SleekOverlayRow(
         )
     }
 
+    val rowActionsBtn: @Composable () -> Unit = {
+        if (onOpenActionsMenu != null) {
+            AsciiBracketIconButton(
+                glyph = PipeActionGlyph.ACTIONS_MENU,
+                onClick = onOpenActionsMenu,
+                spokenLabel = "open actions menu",
+                primary = isTop,
+                dimmed = !isTop,
+            )
+        }
+    }
+
     Box(modifier = Modifier.fillMaxWidth().then(swipeMod)) {
     when (item) {
         is PaletteItem.DirectUrlAction -> {
@@ -229,6 +244,7 @@ internal fun SleekOverlayRow(
                     AsciiText("Open ${item.displayHost}$aliasSuffix", style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
                     AsciiText(item.targetUrl, style = AsciiType.small, color = c.dim, maxLines = 1)
                 }
+                rowActionsBtn()
             }
         }
 
@@ -249,11 +265,13 @@ internal fun SleekOverlayRow(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr [${prefixes.systemSettingsClean}:${sc.alias}] ", style = AsciiType.small, color = badgeCol)
+                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
+                AsciiCategoryIconBadge(glyph = PipeActionGlyph.SETTINGS, tint = badgeCol)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
                     AsciiText(sc.subtitle, style = AsciiType.small, color = c.dim, maxLines = 1)
                 }
+                rowActionsBtn()
             }
         }
 
@@ -277,17 +295,25 @@ internal fun SleekOverlayRow(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr [${prefixes.appsClean}:${sc.kind.badge}] ", style = AsciiType.small, color = badgeCol)
+                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
+                AsciiCategoryIconBadge(glyph = PipeActionGlyph.SHORTCUT, tint = badgeCol)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
                     AsciiText(sc.longLabel, style = AsciiType.small, color = c.dim, maxLines = 1)
                 }
+                rowActionsBtn()
             }
         }
 
         is PaletteItem.DirectNumberAction -> {
             val titleText = "${item.primaryMode.label}: +${item.normalizedWhatsAppDigits}"
-            val subText = if (item.messageText.isNotBlank()) "msg: \"${item.messageText}\" - raw: ${item.rawPhone}" else "choose [wa], [wa.b], [call], [sms], or [+c]"
+            val subText = if (item.messageText.isNotBlank()) "msg: \"${item.messageText}\" - ${item.rawPhone}" else "tap to ${item.primaryMode.label.lowercase()} \u00B7 actions for wa, sms, call, save"
+            val glyph = when (item.primaryMode) {
+                DirectNumberPrimaryMode.WHATSAPP_PERSONAL -> PipeActionGlyph.WHATSAPP
+                DirectNumberPrimaryMode.WHATSAPP_BUSINESS -> PipeActionGlyph.WHATSAPP_BIZ
+                DirectNumberPrimaryMode.SMS -> PipeActionGlyph.SMS
+                DirectNumberPrimaryMode.CALL -> PipeActionGlyph.CALL
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -298,20 +324,17 @@ internal fun SleekOverlayRow(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr [${item.primaryMode.badge}] ", style = AsciiType.small, color = c.good)
+                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
+                AsciiCategoryIconBadge(glyph = glyph, tint = c.good)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(titleText, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
                     AsciiText(subText, style = AsciiType.small, color = c.dim, maxLines = 1)
                 }
-                AsciiButton("wa", { onDirectWhatsAppPersonal(item.normalizedWhatsAppDigits, item.messageText) }, primary = isTop && item.primaryMode == DirectNumberPrimaryMode.WHATSAPP_PERSONAL)
-                AsciiButton("wa.b", { onDirectWhatsAppBusiness(item.normalizedWhatsAppDigits, item.messageText) }, primary = isTop && item.primaryMode == DirectNumberPrimaryMode.WHATSAPP_BUSINESS)
-                AsciiButton("call", { onDirectDial(item.rawPhone) }, primary = isTop && item.primaryMode == DirectNumberPrimaryMode.CALL)
-                AsciiButton("+c", { onDirectSaveContact(item.rawPhone) })
+                rowActionsBtn()
             }
         }
 
         is PaletteItem.TimerAlarmAction -> {
-            val badge = if (item.isAlarm) "alm" else "tmr"
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -322,13 +345,13 @@ internal fun SleekOverlayRow(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr [$badge] ", style = AsciiType.small, color = c.warn)
+                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
+                AsciiCategoryIconBadge(glyph = PipeActionGlyph.CLOCK, tint = c.warn)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(item.title, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
                     AsciiText(item.subtitle, style = AsciiType.small, color = c.dim, maxLines = 1)
                 }
-                AsciiButton("ui", { onOpenTimerAlarmClockUi(item) })
-                AsciiButton("start", onExecute, primary = isTop)
+                rowActionsBtn()
             }
         }
 
@@ -357,14 +380,13 @@ internal fun SleekOverlayRow(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr [${prefixes.dictionaryClean}] ", style = AsciiType.small, color = c.accent3)
+                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
+                AsciiCategoryIconBadge(glyph = PipeActionGlyph.DICTIONARY, tint = c.accent3)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
                     AsciiText(subText, style = AsciiType.small, color = c.dim, maxLines = 1)
                 }
-                if (d != null) {
-                    AsciiButton("cp", { clipboard.setText(AnnotatedString("${d.word}: ${d.definition}")) })
-                }
+                rowActionsBtn()
             }
         }
 
@@ -379,18 +401,18 @@ internal fun SleekOverlayRow(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr [${prefixes.clipboardClean}] ", style = AsciiType.small, color = c.cyan)
+                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
+                AsciiCategoryIconBadge(glyph = PipeActionGlyph.CLIPBOARD, tint = c.cyan)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(item.title, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
                     AsciiText(item.subtitle, style = AsciiType.small, color = c.dim, maxLines = 1)
                 }
-                AsciiButton("run", onExecute, primary = isTop)
+                rowActionsBtn()
             }
         }
 
         is PaletteItem.ContactAction -> {
             val contact = item.contact
-            val pref = item.preferredAction
             val dispName = "${contact.displayName}$aliasSuffix"
             val titleAnn = remember(dispName, highlightQuery, pressed, c.fg, c.accent, c.bg) {
                 buildFzfHighlightedText(dispName, highlightQuery, c.fg, c.yellow)
@@ -414,10 +436,7 @@ internal fun SleekOverlayRow(
                     AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
                     AsciiText(subAnn, style = AsciiType.small, color = c.dim, maxLines = 1)
                 }
-                AsciiButton("call", { onCallContact(contact) }, primary = isTop && pref == ContactQuickAction.CALL)
-                AsciiButton("sms", { onSmsContact(contact) }, primary = isTop && pref == ContactQuickAction.SMS)
-                AsciiButton("wa", { onWhatsAppContact(contact) }, primary = isTop && pref == ContactQuickAction.WHATSAPP)
-                AsciiButton("wa.b", { onWhatsAppBusinessContact(contact) }, primary = isTop && pref == ContactQuickAction.WHATSAPP_BUSINESS)
+                rowActionsBtn()
             }
         }
 
@@ -469,21 +488,7 @@ internal fun SleekOverlayRow(
                             maxLines = 1,
                         )
                     }
-                    if (f.isImageFile) {
-                        AsciiButton("view", { onPreviewImage(f) })
-                    }
-                    if (!f.isDirectory) {
-                        AsciiButton("shr", { onShareFile(f) })
-                    }
-                    AsciiButton("cp", { clipboard.setText(AnnotatedString(f.absolutePath)) })
-                    AsciiButton("+bm", { onBookmarkFile(f) })
-                    if (f.isDirectory) {
-                        AsciiButton(
-                            label = if (isExpanded) "-" else "+",
-                            onClick = { onToggleFolderPeek(f.absolutePath) },
-                            spokenLabel = "peek inside ${f.name}",
-                        )
-                    }
+                    rowActionsBtn()
                 }
                 if (isExpanded) {
                     Column(
@@ -523,9 +528,6 @@ internal fun SleekOverlayRow(
                                         maxLines = 1,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    if (!child.isDirectory) {
-                                        AsciiButton("shr", { onShareFile(child) })
-                                    }
                                 }
                             }
                         }
@@ -543,7 +545,7 @@ internal fun SleekOverlayRow(
             val subText = if (item.expression.isBlank()) {
                 "tap or press RET to switch keyboard to T9 keypad"
             } else {
-                "${com.sujan.pipe.domain.PipeCalculator.prettifyExpression(item.expression)} â€¢ tap to open T9 pad"
+                "${com.sujan.pipe.domain.PipeCalculator.prettifyExpression(item.expression)} \u00B7 tap to open T9 pad"
             }
             Row(
                 modifier = Modifier
@@ -556,15 +558,12 @@ internal fun SleekOverlayRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
-                AsciiText("[=] ", style = AsciiType.small, color = c.accent)
+                AsciiCategoryIconBadge(glyph = PipeActionGlyph.CALCULATOR, tint = c.accent)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(titleText, style = AsciiType.title, color = if (item.isValid) c.good else c.fg, maxLines = 1)
                     AsciiText(subText, style = AsciiType.small, color = c.dim, maxLines = 1)
                 }
-                if (item.isValid) {
-                    AsciiButton("cp", { clipboard.setText(AnnotatedString(item.plainValue)) })
-                }
-                AsciiButton("t9", onExecute, primary = true)
+                rowActionsBtn()
             }
         }
 
@@ -592,17 +591,13 @@ internal fun SleekOverlayRow(
                 if (fb != null) {
                     AsciiFaviconBadge(url = fb.url, fallbackText = prefixes.floccusClean, fallbackColor = c.accent3)
                 } else {
-                    AsciiText("[${prefixes.floccusClean}] ", style = AsciiType.small, color = c.accent3)
+                    AsciiCategoryIconBadge(glyph = PipeActionGlyph.FLOCCUS, tint = c.accent3)
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
                     AsciiText(subAnn, style = AsciiType.small, color = c.dim, maxLines = 1)
                 }
-                if (fb != null) {
-                    AsciiButton("cp", { clipboard.setText(AnnotatedString(fb.url)) })
-                } else {
-                    AsciiButton("set", onExecute, primary = true)
-                }
+                rowActionsBtn()
             }
         }
 
@@ -625,12 +620,6 @@ internal fun SleekOverlayRow(
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    val bPre = prefixes.bookmarksClean
-                    val badge = when (bm.kind) {
-                        BookmarkKind.FOLDER -> "[$bPre:d/]"
-                        BookmarkKind.FILE -> "[$bPre:f.]"
-                        BookmarkKind.LINK -> "[$bPre:bm]"
-                    }
                     AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
                     if (bm.kind == BookmarkKind.LINK) {
                         AsciiFaviconBadge(url = bm.target, fallbackText = bm.alias.ifBlank { bm.title }, fallbackColor = c.cyan)
@@ -652,19 +641,7 @@ internal fun SleekOverlayRow(
                             AsciiText(text = bm.tags, style = AsciiType.small, color = c.accent, maxLines = 1)
                         }
                     }
-                    if (bm.kind == BookmarkKind.FOLDER) {
-                        AsciiButton(
-                            label = if (isExpanded) "-" else "+",
-                            onClick = { onToggleFolderPeek(bm.target) },
-                            spokenLabel = "peek inside ${bm.title}",
-                        )
-                    }
-                    if (onEditBookmark != null) {
-                        AsciiButton("edit", { onEditBookmark(bm) })
-                    }
-                    if (onDeleteBookmark != null) {
-                        AsciiButton("x", { onDeleteBookmark(bm) })
-                    }
+                    rowActionsBtn()
                 }
                 if (isExpanded) {
                     Column(
@@ -694,9 +671,6 @@ internal fun SleekOverlayRow(
                                     maxLines = 1,
                                     modifier = Modifier.weight(1f),
                                 )
-                                if (!child.isDirectory) {
-                                    AsciiButton("shr", { onShareFile(child) })
-                                }
                             }
                         }
                     }
@@ -704,7 +678,6 @@ internal fun SleekOverlayRow(
             }
         }
 
-        // Feature #7: App Management Actions (`[@+]`, `[info]`, and `[unin]`) directly on App rows in the simple overlay!
         is PaletteItem.AppAction -> {
             val app = item.app
             val dispLabel = "${app.label}$aliasSuffix"
@@ -721,10 +694,13 @@ internal fun SleekOverlayRow(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr [${prefixes.appsClean}] ", style = AsciiType.small, color = c.accent)
-                AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1, modifier = Modifier.weight(1f))
-                AsciiButton("info", { onAppInfo(app.packageName) }, spokenLabel = "app info for ${app.label}")
-                AsciiButton("unin", { onUninstallApp(app.packageName) }, spokenLabel = "uninstall ${app.label}")
+                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
+                AsciiCategoryIconBadge(glyph = PipeActionGlyph.APP, tint = c.accent)
+                Column(modifier = Modifier.weight(1f)) {
+                    AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
+                    AsciiText(app.packageName, style = AsciiType.small, color = c.dim, maxLines = 1)
+                }
+                rowActionsBtn()
             }
         }
 
@@ -747,16 +723,7 @@ internal fun SleekOverlayRow(
                 AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
                 AsciiFaviconBadge(url = eng.homeUrl, fallbackText = eng.keyword, fallbackColor = c.forRole(eng.colorRole))
                 AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1, modifier = Modifier.weight(1f))
-                if (item.isHome) {
-                    if (onEditEngine != null) {
-                        AsciiButton("edit", { onEditEngine(eng) })
-                    }
-                    if (onDeleteEngine != null) {
-                        AsciiButton("x", { onDeleteEngine(eng) })
-                    }
-                } else {
-                    AsciiText("pipe", style = AsciiType.small, color = c.dim)
-                }
+                rowActionsBtn()
             }
         }
 
@@ -776,16 +743,13 @@ internal fun SleekOverlayRow(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr [${item.kind.tag}] ", style = AsciiType.small, color = badgeCol)
+                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
+                AsciiCategoryIconBadge(glyph = PipeActionGlyph.QUICK_ADD, tint = badgeCol)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(item.title, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
                     AsciiText(item.subtitle, style = AsciiType.small, color = c.dim, maxLines = 1)
                 }
-                AsciiButton(
-                    label = if (item.isReadyToCommit) "save" else "form",
-                    onClick = onExecute,
-                    primary = item.isReadyToCommit,
-                )
+                rowActionsBtn()
             }
         }
 
@@ -800,9 +764,10 @@ internal fun SleekOverlayRow(
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr [-rm] ", style = AsciiType.small, color = c.error)
+                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
+                AsciiCategoryIconBadge(glyph = PipeActionGlyph.REMOVE, tint = c.error)
                 AsciiText(item.displayTitle, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1, modifier = Modifier.weight(1f))
-                AsciiButton("del", onExecute, primary = isTop)
+                rowActionsBtn()
             }
         }
 
@@ -823,8 +788,9 @@ internal fun SleekOverlayRow(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
-                AsciiFaviconBadge(url = h.resolvedUrl, fallbackText = h.engineKeyword.ifBlank { h.engineName }, fallbackColor = c.purple)
+                AsciiCategoryIconBadge(glyph = PipeActionGlyph.HISTORY, tint = c.purple)
                 AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1, modifier = Modifier.weight(1f))
+                rowActionsBtn()
             }
         }
 
@@ -854,15 +820,7 @@ internal fun SleekOverlayRow(
                     AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
                     AsciiText(subAnn, style = AsciiType.small, color = c.dim, maxLines = 1)
                 }
-                if (w != null) {
-                    if (w.hasResumePosition) {
-                        AsciiButton("res", { onResumeYouTubeWatch(w) }, primary = isTop)
-                    }
-                    AsciiButton("cp", { clipboard.setText(AnnotatedString(w.watchUrl)) })
-                    AsciiButton("x", { onDeleteYouTubeWatch(w) })
-                } else {
-                    AsciiButton("set", onExecute, primary = true)
-                }
+                rowActionsBtn()
             }
         }
     }    }

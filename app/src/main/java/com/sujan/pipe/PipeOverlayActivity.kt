@@ -225,6 +225,7 @@ class PipeOverlayActivity : ComponentActivity() {
                     initialCachedApps = DeviceIntegrationManager.peekMemoryInstalledApps(),
                     initialCachedShortcuts = DeviceIntegrationManager.peekMemoryAppShortcuts(),
                     initialCachedFloccus = FloccusBookmarkManager.peekMemoryBookmarks(),
+                    initialCachedDiscoveredSettings = DeviceIntegrationManager.peekMemoryDiscoveredSettings(),
                     floccusUnifiedSearch = floccusUnifiedSearch,
                     initialDictInstalled = OfflineDictionaryManager.isDictionaryInstalled(applicationContext),
                     initialYtListenerEnabled = OfflineYouTubeHistoryManager.isNotificationListenerEnabled(applicationContext),
@@ -291,6 +292,11 @@ class PipeOverlayActivity : ComponentActivity() {
                     loadShortcuts = {
                         withContext(Dispatchers.IO) {
                             DeviceIntegrationManager.loadAppShortcuts(applicationContext)
+                        }
+                    },
+                    loadDiscoveredSettings = {
+                        withContext(Dispatchers.IO) {
+                            DeviceIntegrationManager.loadDiscoveredSystemSettings(applicationContext)
                         }
                     },
                     loadFloccus = {

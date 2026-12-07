@@ -206,7 +206,7 @@ object UrlAndClipboardTools {
 
         val words = effectiveText.split(WHITESPACE_REGEX).filter { it.isNotEmpty() }
         val lines = effectiveText.lines()
-        val statsSummary = "${words.size} words Â· ${effectiveText.length} chars Â· ${lines.size} lines"
+        val statsSummary = "${words.size} words \u00B7 ${effectiveText.length} chars \u00B7 ${lines.size} lines"
         out.add(
             PaletteItem.ClipboardAction(
                 kind = ClipActionKind.COPY_TEXT,

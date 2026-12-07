@@ -417,6 +417,7 @@ object QueryRouter {
         floccusBookmarks: List<FloccusBookmarkItem> = emptyList(),
         includeFloccusInUnified: Boolean = true,
         hiddenItemKeys: Set<String> = emptySet(),
+        discoveredSystemSettings: List<SystemSettingShortcut> = emptyList(),
     ): List<PaletteItem> {
         val effectiveBookmarks = if (hiddenItemKeys.isEmpty()) bookmarks else bookmarks.filterNot { "bm:${it.id}" in hiddenItemKeys }
         val effectiveContacts = if (hiddenItemKeys.isEmpty()) contacts else contacts.filterNot { "contact:${it.cleanPhone}" in hiddenItemKeys }
@@ -426,6 +427,12 @@ object QueryRouter {
         val effectiveShortcuts = if (hiddenItemKeys.isEmpty()) appShortcuts else appShortcuts.filterNot { it.usageKey in hiddenItemKeys }
         val effectiveFloccus = if (hiddenItemKeys.isEmpty()) floccusBookmarks else floccusBookmarks.filterNot { it.usageKey in hiddenItemKeys }
         val effectiveHistory = if (hiddenItemKeys.isEmpty()) history else history.filterNot { "hist:${it.rawInput.lowercase()}" in hiddenItemKeys }
+        val combinedSystemSettings = if (discoveredSystemSettings.isEmpty()) {
+            DefaultSystemShortcuts.LIST
+        } else {
+            (DefaultSystemShortcuts.LIST + discoveredSystemSettings).distinctBy { it.id }
+        }
+        val effectiveSystemSettings = if (hiddenItemKeys.isEmpty()) combinedSystemSettings else combinedSystemSettings.filterNot { "sys:${it.id}" in hiddenItemKeys }
         val rawResults = buildPaletteResultsInternal(
             rawInput = rawInput,
             engines = engines,
@@ -449,6 +456,7 @@ object QueryRouter {
             isYouTubeListenerEnabled = isYouTubeListenerEnabled,
             floccusBookmarks = effectiveFloccus,
             includeFloccusInUnified = includeFloccusInUnified,
+            systemSettings = effectiveSystemSettings,
         )
         return if (hiddenItemKeys.isEmpty()) rawResults else rawResults.filterNot { it.usageKey in hiddenItemKeys }
     }
@@ -476,6 +484,7 @@ object QueryRouter {
         isYouTubeListenerEnabled: Boolean = false,
         floccusBookmarks: List<FloccusBookmarkItem> = emptyList(),
         includeFloccusInUnified: Boolean = true,
+        systemSettings: List<SystemSettingShortcut> = DefaultSystemShortcuts.LIST,
     ): List<PaletteItem> {
         val cmd = parsePromptCommand(rawInput, bookmarks, engines, prefixes)
         val filterQueryLower = cmd.filterQuery.trim().lowercase()
@@ -619,15 +628,16 @@ object QueryRouter {
 
             PromptIntentMode.SYSTEM_SETTINGS_ONLY -> {
                 val q = cmd.filterQuery.trim()
-                DefaultSystemShortcuts.LIST.mapNotNull { sc ->
+                systemSettings.mapNotNull { sc ->
                     val uKey = "sys:${sc.id}"
                     val uCount = usageOf(uKey)
                     val s = maxOf(scoreSystemShortcut(q, sc), customAliasScore(uKey, q))
                     if (s > 0) {
+                        val curatedBonus = if (sc.isDiscovered) 0 else 120
                         PaletteItem.SystemSettingAction(
                             shortcut = sc,
                             usageKey = uKey,
-                            rankScore = s * 10 + usageBonus(uKey),
+                            rankScore = s * 10 + curatedBonus + usageBonus(uKey),
                             usageCount = uCount,
                         )
                     } else null
@@ -699,7 +709,7 @@ object QueryRouter {
                     if (parsedAlarm != null) {
                         val (h, m, lbl) = parsedAlarm
                         val timeText = formatAlarmTime(h, m)
-                        val title = if (lbl.isNotBlank()) "Set Alarm: $timeText Â· \"$lbl\"" else "Set Alarm: $timeText"
+                        val title = if (lbl.isNotBlank()) "Set Alarm: $timeText \u00B7 \"$lbl\"" else "Set Alarm: $timeText"
                         out.add(
                             PaletteItem.TimerAlarmAction(
                                 isAlarm = true,
@@ -734,7 +744,7 @@ object QueryRouter {
                     if (parsedTimer != null) {
                         val (secs, lbl) = parsedTimer
                         val durText = formatDurationSummary(secs)
-                        val title = if (lbl.isNotBlank()) "Start Timer: $durText Â· \"$lbl\"" else "Start Timer: $durText"
+                        val title = if (lbl.isNotBlank()) "Start Timer: $durText \u00B7 \"$lbl\"" else "Start Timer: $durText"
                         out.add(
                             PaletteItem.TimerAlarmAction(
                                 isAlarm = false,
@@ -1203,16 +1213,18 @@ object QueryRouter {
                     }
 
                     // Feature #1: Surface matching Android System Settings & Pipe Settings shortcuts (or custom alias match)
-                    DefaultSystemShortcuts.LIST.forEach { sc ->
+                    systemSettings.forEach { sc ->
                         val uKey = "sys:${sc.id}"
                         val aliasScore = customAliasScore(uKey, qLower)
                         val s = maxOf(scoreSystemShortcut(qLower, sc), aliasScore)
-                        if (s >= 700 || aliasScore > 0) {
+                        val threshold = if (sc.isDiscovered) 820 else 700
+                        if (s >= threshold || aliasScore > 0) {
+                            val curatedBonus = if (sc.isDiscovered) 0 else 20
                             pool.add(
                                 PaletteItem.SystemSettingAction(
                                     shortcut = sc,
                                     usageKey = uKey,
-                                    rankScore = s * 10 + 20 + usageBonus(uKey),
+                                    rankScore = s * 10 + curatedBonus + usageBonus(uKey),
                                     usageCount = usageOf(uKey),
                                 )
                             )

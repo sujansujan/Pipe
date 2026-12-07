@@ -1056,6 +1056,7 @@ class MainActivity : ComponentActivity() {
             val apps = DeviceIntegrationManager.loadInstalledApps(applicationContext)
             val appShortcuts = DeviceIntegrationManager.loadAppShortcuts(applicationContext)
             val browsers = DeviceIntegrationManager.listInstalledBrowsers(applicationContext)
+            val discoveredSettings = DeviceIntegrationManager.loadDiscoveredSystemSettings(applicationContext)
             val needsRebuild = hasFiles && (forceRebuild || cachedFiles.isEmpty() || DeviceIntegrationManager.isIndexStale(applicationContext))
 
             viewModel.syncDeviceState(
@@ -1066,6 +1067,7 @@ class MainActivity : ComponentActivity() {
                 apps = apps,
                 appShortcuts = appShortcuts,
                 browsers = browsers,
+                discoveredSystemSettings = discoveredSettings,
                 isIndexing = needsRebuild,
             )
 
@@ -1092,6 +1094,7 @@ class MainActivity : ComponentActivity() {
                     apps = apps,
                     appShortcuts = appShortcuts,
                     browsers = browsers,
+                    discoveredSystemSettings = discoveredSettings,
                     isIndexing = false,
                 )
             } else if (hasFiles) {

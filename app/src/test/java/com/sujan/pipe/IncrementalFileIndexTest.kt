@@ -2,6 +2,7 @@ package com.sujan.pipe
 
 import com.sujan.pipe.data.DeviceIntegrationManager
 import com.sujan.pipe.data.FileIndexManager
+import com.sujan.pipe.data.SystemActionsManager
 import com.sujan.pipe.domain.BackupSerializer
 import com.sujan.pipe.domain.PaletteItem
 import com.sujan.pipe.domain.QueryRouter
@@ -13,6 +14,7 @@ import com.sujan.pipe.model.FullBackupBundle
 import com.sujan.pipe.model.InstalledAppItem
 import com.sujan.pipe.model.LocalFileItem
 import com.sujan.pipe.model.PipeBookmark
+import com.sujan.pipe.model.SystemSettingShortcut
 import com.sujan.pipe.ui.extractFileExtensionForExclude
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -274,5 +276,69 @@ class IncrementalFileIndexTest {
         assertNull(extractFileExtensionForExclude("Audiobooks", isDirectory = true))
         assertNull(extractFileExtensionForExclude("README", isDirectory = false))
         assertNull(extractFileExtensionForExclude(".gitignore", isDirectory = false))
+    }
+
+    @Test
+    fun `deep system settings surface curated Wireless Debugging, direct Private DNS, and discovered OEM activities`() {
+        val discovered = listOf(
+            SystemSettingShortcut(
+                id = "disc_settings_miui_fps",
+                alias = "refreshrate",
+                title = "Refresh rate",
+                subtitle = "Settings \u00B7 ScreenFps",
+                intentAction = "android.settings.SETTINGS",
+                targetPackage = "com.android.settings",
+                targetClass = "com.android.settings.display.ScreenFpsActivity",
+                keywords = "refresh rate hz screenfps deep setting",
+                isDiscovered = true,
+            )
+        )
+
+        val wadbResults = QueryRouter.buildPaletteResults(
+            rawInput = "set wadb",
+            engines = DefaultEngines.LIST,
+            bookmarks = emptyList(),
+            contacts = emptyList(),
+            storageFiles = emptyList(),
+            scopedFolderFiles = emptyList(),
+            history = emptyList(),
+            usageMap = emptyMap(),
+            discoveredSystemSettings = discovered,
+        )
+        val topWadb = wadbResults.firstOrNull() as? PaletteItem.SystemSettingAction
+        assertEquals("sys_wadb", topWadb?.shortcut?.id)
+        assertEquals("toggle_adb_wireless", topWadb?.shortcut?.highlightKey)
+
+        val dnsResults = QueryRouter.buildPaletteResults(
+            rawInput = "set dns",
+            engines = DefaultEngines.LIST,
+            bookmarks = emptyList(),
+            contacts = emptyList(),
+            storageFiles = emptyList(),
+            scopedFolderFiles = emptyList(),
+            history = emptyList(),
+            usageMap = emptyMap(),
+            discoveredSystemSettings = discovered,
+        )
+        val topDns = dnsResults.firstOrNull() as? PaletteItem.SystemSettingAction
+        assertEquals("sys_dns", topDns?.shortcut?.id)
+        assertEquals("com.android.settings.network.PrivateDnsSettingsActivity", topDns?.shortcut?.targetClass)
+
+        val discResults = QueryRouter.buildPaletteResults(
+            rawInput = "set refresh",
+            engines = DefaultEngines.LIST,
+            bookmarks = emptyList(),
+            contacts = emptyList(),
+            storageFiles = emptyList(),
+            scopedFolderFiles = emptyList(),
+            history = emptyList(),
+            usageMap = emptyMap(),
+            discoveredSystemSettings = discovered,
+        )
+        assertTrue(discResults.filterIsInstance<PaletteItem.SystemSettingAction>().any { it.shortcut.id == "disc_settings_miui_fps" })
+
+        assertEquals("PrivateDns", SystemActionsManager.shortActivityName("com.android.settings.network.PrivateDnsSettingsActivity"))
+        assertTrue(SystemActionsManager.shouldSkipDiscoveredActivity("com.android.settings.SubSettings", "Settings"))
+        assertFalse(SystemActionsManager.shouldSkipDiscoveredActivity("com.android.settings.display.DarkModeActivity", "Dark mode"))
     }
 }

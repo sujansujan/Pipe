@@ -44,8 +44,8 @@ data class FloccusBookmarkItem(
 
     val subtitleDisplay: String
         get() = when {
-            folderPath.isNotBlank() && hostLower.isNotBlank() -> "$folderPath Â· $hostLower"
-            folderPath.isNotBlank() -> "$folderPath Â· $url"
+            folderPath.isNotBlank() && hostLower.isNotBlank() -> "$folderPath \u00B7 $hostLower"
+            folderPath.isNotBlank() -> "$folderPath \u00B7 $url"
             else -> url
         }
 }

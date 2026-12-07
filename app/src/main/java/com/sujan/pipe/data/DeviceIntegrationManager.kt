@@ -80,6 +80,10 @@ object DeviceIntegrationManager {
     ): Boolean = ContactsManager.whatsAppContact(context, normalizedDigits, targetPackage, prefillMessage)
 
     // --- System Settings, Timers & Alarms ---
+    fun peekMemoryDiscoveredSettings(): List<SystemSettingShortcut> =
+        SystemActionsManager.peekMemoryDiscoveredSettings()
+    fun loadDiscoveredSystemSettings(context: Context): List<SystemSettingShortcut> =
+        SystemActionsManager.discoverExportedSettingsShortcuts(context)
     fun openSystemSettingShortcut(context: Context, shortcut: SystemSettingShortcut): Boolean =
         SystemActionsManager.openSystemSettingShortcut(context, shortcut)
     fun startCountdownTimer(context: Context, totalSeconds: Int, label: String = "", skipUi: Boolean = true): Boolean =

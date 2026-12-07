@@ -106,7 +106,7 @@ data class YouTubeWatchEntry(
         if (watchCount > 1) parts.add("${watchCount}x")
         if (sourceApp.isNotBlank()) parts.add(sourceApp)
         if (videoId.isBlank()) parts.add("title-match")
-        return parts.joinToString(" Â· ")
+        return parts.joinToString(" \u00B7 ")
     }
 
     companion object {

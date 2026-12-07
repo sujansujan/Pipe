@@ -37,9 +37,9 @@ data class AppShortcutItem(
     val launcherShortcutId: String? = null,
     val shortLabel: String = shortcutLabel,
     val longLabel: String = when (kind) {
-        AppShortcutKind.APP_SYSTEM_INFO -> "$appLabel Â· Storage, permissions, battery & force stop"
-        AppShortcutKind.APP_PREFERENCES -> "$appLabel Â· Open in-app preferences ($packageName)"
-        else -> "$appLabel Â· ${shortcutLabel.ifEmpty { shortLabel }} ($packageName)"
+        AppShortcutKind.APP_SYSTEM_INFO -> "$appLabel \u00B7 Storage, permissions, battery & force stop"
+        AppShortcutKind.APP_PREFERENCES -> "$appLabel \u00B7 Open in-app preferences ($packageName)"
+        else -> "$appLabel \u00B7 ${shortcutLabel.ifEmpty { shortLabel }} ($packageName)"
     },
     val targetAction: String? = intentAction,
 ) {
@@ -130,6 +130,6 @@ data class LocalFileItem(
     val subtitleSummary: String
         get() {
             val age = formattedRecency()
-            return if (age.isNotEmpty()) "$parentName - $formattedSize Â· $age" else "$parentName - $formattedSize"
+            return if (age.isNotEmpty()) "$parentName - $formattedSize \u00B7 $age" else "$parentName - $formattedSize"
         }
 }

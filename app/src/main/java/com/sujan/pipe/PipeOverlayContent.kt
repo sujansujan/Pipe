@@ -115,6 +115,7 @@ import com.sujan.pipe.ui.AsciiFileTypeBadge
 import com.sujan.pipe.ui.AsciiDictionaryDetailDialog
 import com.sujan.pipe.ui.AsciiImagePreviewDialog
 import com.sujan.pipe.ui.AsciiThumbnailBadge
+import com.sujan.pipe.ui.AsciiBracketIconButton
 import com.sujan.pipe.ui.AsciiYouTubeThumbBadge
 import com.sujan.pipe.ui.OverlayActionsPanel
 import com.sujan.pipe.ui.PipeActionGlyph
@@ -163,6 +164,7 @@ internal fun SleekRaycastOverlay(
     initialCachedApps: List<InstalledAppItem>,
     initialCachedShortcuts: List<AppShortcutItem> = emptyList(),
     initialCachedFloccus: List<FloccusBookmarkItem> = emptyList(),
+    initialCachedDiscoveredSettings: List<SystemSettingShortcut> = emptyList(),
     floccusUnifiedSearch: Boolean = true,
     initialDictInstalled: Boolean = false,
     initialYtListenerEnabled: Boolean = false,
@@ -175,6 +177,7 @@ internal fun SleekRaycastOverlay(
     loadContacts: suspend () -> List<ContactItem>,
     loadApps: suspend () -> List<InstalledAppItem>,
     loadShortcuts: suspend () -> List<AppShortcutItem> = { emptyList() },
+    loadDiscoveredSettings: suspend () -> List<SystemSettingShortcut> = { emptyList() },
     loadFloccus: suspend () -> List<FloccusBookmarkItem> = { emptyList() },
     loadFiles: suspend (String?) -> List<LocalFileItem>,
     refreshRecentFiles: suspend () -> List<LocalFileItem> = { emptyList() },
@@ -249,6 +252,7 @@ internal fun SleekRaycastOverlay(
     var contacts by remember { mutableStateOf(initialCachedContacts) }
     var installedApps by remember { mutableStateOf(initialCachedApps) }
     var appShortcuts by remember { mutableStateOf(initialCachedShortcuts) }
+    var discoveredSettings by remember { mutableStateOf(initialCachedDiscoveredSettings) }
     var floccusBookmarks by remember { mutableStateOf(initialCachedFloccus) }
     var storageFiles by remember { mutableStateOf(initialCachedFiles) }
     var scopedFiles by remember { mutableStateOf<List<LocalFileItem>>(emptyList()) }
@@ -419,12 +423,13 @@ internal fun SleekRaycastOverlay(
                     floccusBookmarks = initialCachedFloccus,
                     includeFloccusInUnified = floccusUnifiedSearch,
                     hiddenItemKeys = initialHiddenItemKeys,
+                    discoveredSystemSettings = initialCachedDiscoveredSettings,
                 )
             }
         )
     }
 
-    LaunchedEffect(input.text, showIdleSuggestions, activeEngines, activeBookmarks, activeHistory, contacts, installedApps, appShortcuts, universalAliases, hiddenItemKeys, storageFiles, scopedFiles, usageMap, clipText, prefixes, dictionaryMatches, dictInstalled, ytHistoryMatches, ytHistoryTotalCount, floccusBookmarks) {
+    LaunchedEffect(input.text, showIdleSuggestions, activeEngines, activeBookmarks, activeHistory, contacts, installedApps, appShortcuts, discoveredSettings, universalAliases, hiddenItemKeys, storageFiles, scopedFiles, usageMap, clipText, prefixes, dictionaryMatches, dictInstalled, ytHistoryMatches, ytHistoryTotalCount, floccusBookmarks) {
         if (input.text.isBlank() && !showIdleSuggestions) {
             if (results.isNotEmpty()) results = emptyList()
             return@LaunchedEffect
@@ -457,6 +462,7 @@ internal fun SleekRaycastOverlay(
                 floccusBookmarks = floccusBookmarks,
                 includeFloccusInUnified = floccusUnifiedSearch,
                 hiddenItemKeys = hiddenItemKeys,
+                discoveredSystemSettings = discoveredSettings,
             )
         }
         results = computed
@@ -473,15 +479,17 @@ internal fun SleekRaycastOverlay(
         delay(30L)
         val freshFloccus = loadFloccus()
         if (freshFloccus != floccusBookmarks) floccusBookmarks = freshFloccus
-        if (contacts.isEmpty() || installedApps.isEmpty() || appShortcuts.isEmpty() || storageFiles.isEmpty()) {
+        if (contacts.isEmpty() || installedApps.isEmpty() || appShortcuts.isEmpty() || storageFiles.isEmpty() || discoveredSettings.isEmpty()) {
             val loadedContacts = if (contacts.isEmpty()) loadContacts() else contacts
             val loadedApps = if (installedApps.isEmpty()) loadApps() else installedApps
             val loadedShortcuts = if (appShortcuts.isEmpty()) loadShortcuts() else appShortcuts
             val loadedFiles = if (storageFiles.isEmpty()) loadFiles(null) else storageFiles
+            val loadedDiscSettings = if (discoveredSettings.isEmpty()) loadDiscoveredSettings() else discoveredSettings
             contacts = loadedContacts
             installedApps = loadedApps
             appShortcuts = loadedShortcuts
             storageFiles = loadedFiles
+            discoveredSettings = loadedDiscSettings
         }
         // 3. Fast incremental MediaStore + Download/DCIM/Documents delta check so newly saved files appear in seconds
         val deltaFiles = syncDeltaFiles()
@@ -1144,45 +1152,23 @@ internal fun SleekRaycastOverlay(
                     )
                 }
 
-                AsciiButton(
-                    label = "=",
-                    primary = isCalcMode,
+                AsciiBracketIconButton(
+                    glyph = PipeActionGlyph.CALCULATOR,
                     onClick = { enterCalcMode("") },
                     spokenLabel = "open t9 calculator",
+                    primary = isCalcMode,
                 )
 
-                val actionsBtnShape = RoundedCornerShape(6.dp)
-                val actionsBtnSrc = remember { MutableInteractionSource() }
-                val actionsBtnPressed by actionsBtnSrc.collectIsPressedAsState()
-                Box(
-                    modifier = Modifier
-                        .padding(horizontal = 3.dp)
-                        .size(32.dp)
-                        .clip(actionsBtnShape)
-                        .background(
-                            if (actionsBtnPressed || actionsMenuOpen) c.accent.copy(alpha = 0.22f)
-                            else c.accent.copy(alpha = 0.11f),
-                            actionsBtnShape,
-                        )
-                        .border(1.dp, c.accent.copy(alpha = 0.48f), actionsBtnShape)
-                        .clickable(
-                            interactionSource = actionsBtnSrc,
-                            indication = null,
-                            role = Role.Button,
-                            onClick = { openActionsFor(results.firstOrNull()) },
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    PipeActionIcon(
-                        glyph = PipeActionGlyph.ACTIONS_MENU,
-                        tint = c.accent,
-                        modifier = Modifier.size(16.dp),
-                    )
-                }
+                AsciiBracketIconButton(
+                    glyph = PipeActionGlyph.ACTIONS_MENU,
+                    onClick = { openActionsFor(results.firstOrNull()) },
+                    spokenLabel = "open actions menu",
+                    primary = actionsMenuOpen,
+                )
 
                 if (input.text.isNotEmpty()) {
-                    AsciiButton(
-                        label = "x",
+                    AsciiBracketIconButton(
+                        glyph = PipeActionGlyph.CLEAR,
                         onClick = { input = TextFieldValue("") },
                         spokenLabel = "clear",
                     )

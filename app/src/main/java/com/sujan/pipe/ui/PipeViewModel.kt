@@ -93,6 +93,7 @@ data class PipeUiState(
     val contacts: List<ContactItem> = emptyList(),
     val installedApps: List<com.sujan.pipe.model.InstalledAppItem> = emptyList(),
     val appShortcuts: List<AppShortcutItem> = emptyList(),
+    val discoveredSystemSettings: List<com.sujan.pipe.model.SystemSettingShortcut> = emptyList(),
     val universalAliases: List<UniversalAlias> = emptyList(),
     val installedBrowsers: List<com.sujan.pipe.model.InstalledAppItem> = emptyList(),
     val preferredBrowserPackage: String = "auto",
@@ -259,6 +260,7 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
                 floccusBookmarks = snap.floccusBookmarks,
                 includeFloccusInUnified = snap.floccusUnifiedSearch,
                 hiddenItemKeys = snap.hiddenItemKeys,
+                discoveredSystemSettings = snap.discoveredSystemSettings,
             )
             _uiState.update { it.copy(paletteResults = computed) }
         }
@@ -493,6 +495,7 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
         apps: List<com.sujan.pipe.model.InstalledAppItem> = _uiState.value.installedApps,
         appShortcuts: List<AppShortcutItem> = _uiState.value.appShortcuts,
         browsers: List<com.sujan.pipe.model.InstalledAppItem> = _uiState.value.installedBrowsers,
+        discoveredSystemSettings: List<com.sujan.pipe.model.SystemSettingShortcut> = _uiState.value.discoveredSystemSettings,
         isIndexing: Boolean = false,
     ) {
         _uiState.update {
@@ -503,6 +506,7 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
                 installedApps = apps,
                 appShortcuts = appShortcuts,
                 installedBrowsers = browsers,
+                discoveredSystemSettings = discoveredSystemSettings,
                 storageFiles = files,
                 isIndexingInProgress = isIndexing,
                 lastIndexedTimestampMs = repository.loadLastIndexedTimestampMs(),
