@@ -35,6 +35,8 @@ data class BackupAppSettings(
     val dictionaryInstalled: Boolean? = null,
     val dictionarySourceName: String? = null,
     val dictionarySourcePath: String? = null,
+    val excludedExtensions: List<String> = emptyList(),
+    val hiddenItemKeys: List<String> = emptyList(),
 )
 
 /**

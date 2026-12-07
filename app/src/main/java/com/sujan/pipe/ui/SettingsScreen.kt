@@ -279,6 +279,11 @@ internal fun PipeSettingsScreen(
     onWhatsAppCountryCodeChange: (String) -> Unit = {},
     onAddExcludedFolder: (String) -> Unit,
     onRemoveExcludedFolder: (String) -> Unit,
+    onPickExcludedFolder: () -> Unit = {},
+    onAddExcludedExtension: (String) -> Unit = {},
+    onRemoveExcludedExtension: (String) -> Unit = {},
+    onUnhideItemKey: (String) -> Unit = {},
+    onClearHiddenItems: () -> Unit = {},
     onSearchBoxPrefixChange: (String) -> Unit,
     onSearchBoxPlaceholderChange: (String) -> Unit,
     onShowScopeBadgeChange: (Boolean) -> Unit,
@@ -447,10 +452,11 @@ internal fun PipeSettingsScreen(
                             checked = state.showSearchBoxScopeBadge,
                             onCheckedChange = onShowScopeBadgeChange,
                         )
-                        AsciiToggleRow(
-                            label = "show [::] settings button in overlay",
-                            checked = state.showSearchBoxMenuBtn,
-                            onCheckedChange = onShowMenuBtnChange,
+                        Spacer(Modifier.height(4.dp))
+                        AsciiText(
+                            text = "overlay bar shows [=] calculator & Actions menu; Quick Add & Open Pipe App are inside every Actions menu (tap Actions or long-press any row)",
+                            style = AsciiType.small,
+                            color = c.dim,
                         )
                     }
                 }
@@ -928,12 +934,27 @@ internal fun PipeSettingsScreen(
 
                     AsciiBox(title = "index - excluded folders (${state.excludedFolders.size})") {
                         var newFolderInput by remember { mutableStateOf(TextFieldValue("")) }
+                        AsciiText(
+                            text = "pick an exact folder path (safe when multiple folders share the same name) or type a path / folder name:",
+                            style = AsciiType.small,
+                            color = c.dim,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        AsciiButton(
+                            label = "+ pick specific folder (exact path)",
+                            primary = true,
+                            onClick = onPickExcludedFolder,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 44.dp),
+                        )
+                        Spacer(Modifier.height(8.dp))
                         AsciiTextField(
-                            label = "skip folder name during indexing",
+                            label = "or add exact path / folder name manually",
                             promptPrefix = "- ",
                             value = newFolderInput,
                             onValueChange = { newFolderInput = it },
-                            placeholder = "Telegram, .Statuses, Backups",
+                            placeholder = "Audiobooks/!Smart, .Statuses, Backups",
                             trailingControl = {
                                 AsciiButton(
                                     label = "+ add",
@@ -949,12 +970,137 @@ internal fun PipeSettingsScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            state.excludedFolders.forEach { folderName ->
+                            state.excludedFolders.forEach { folderPattern ->
+                                val displayLabel = folderPattern.removePrefix("/storage/emulated/0/")
                                 AsciiButton(
-                                    label = "$folderName x",
-                                    onClick = { onRemoveExcludedFolder(folderName) },
+                                    label = "$displayLabel x",
+                                    onClick = { onRemoveExcludedFolder(folderPattern) },
                                     modifier = Modifier,
                                 )
+                            }
+                        }
+                    }
+
+                    AsciiBox(title = "index - excluded file types (${state.excludedExtensions.size})") {
+                        var newExtInput by remember { mutableStateOf(TextFieldValue("")) }
+                        AsciiText(
+                            text = "skip files with these extensions during indexing (e.g. .dat, .tmp, .log, .sabp.dat):",
+                            style = AsciiType.small,
+                            color = c.dim,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        AsciiTextField(
+                            label = "add file extension(s) to ignore",
+                            promptPrefix = "*.",
+                            value = newExtInput,
+                            onValueChange = { newExtInput = it },
+                            placeholder = "dat, tmp, log, bak",
+                            trailingControl = {
+                                AsciiButton(
+                                    label = "+ add",
+                                    primary = true,
+                                    onClick = {
+                                        if (newExtInput.text.isNotBlank()) {
+                                            onAddExcludedExtension(newExtInput.text)
+                                            newExtInput = TextFieldValue("")
+                                        }
+                                    },
+                                )
+                            },
+                        )
+                        val commonJunkExts = remember { listOf("dat", "tmp", "log", "bak", "cache", "exo") }
+                        val remainingSuggestions = commonJunkExts.filter { it !in state.excludedExtensions }
+                        if (remainingSuggestions.isNotEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            AsciiText(
+                                text = "quick add common junk types:",
+                                style = AsciiType.small,
+                                color = c.dim,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                remainingSuggestions.forEach { ext ->
+                                    AsciiButton(
+                                        label = "+ .$ext",
+                                        onClick = { onAddExcludedExtension(ext) },
+                                    )
+                                }
+                            }
+                        }
+                        if (state.excludedExtensions.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                state.excludedExtensions.forEach { ext ->
+                                    AsciiButton(
+                                        label = "*.$ext x",
+                                        onClick = { onRemoveExcludedExtension(ext) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    AsciiBox(title = "index - hidden search results (${state.hiddenItemKeys.size})") {
+                        if (state.hiddenItemKeys.isEmpty()) {
+                            AsciiText(
+                                text = "no hidden items yet. Long-press any result or open Actions -> Hide from results to hide specific files, apps, contacts, or bookmarks.",
+                                style = AsciiType.small,
+                                color = c.dim,
+                            )
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AsciiText(
+                                    text = "tap [show] to restore an item to search results:",
+                                    style = AsciiType.small,
+                                    color = c.dim,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                AsciiButton(
+                                    label = "unhide all",
+                                    onClick = onClearHiddenItems,
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 220.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                state.hiddenItemKeys.sorted().forEach { key ->
+                                    val readable = key
+                                        .replace("file:/storage/emulated/0/", "[file] ")
+                                        .replace("file:", "[file] ")
+                                        .replace("app:", "[app] ")
+                                        .replace("shortcut:", "[cut] ")
+                                        .replace("contact:", "[contact] ")
+                                        .replace("bm:", "[bm] ")
+                                        .replace("floccus:", "[fl] ")
+                                        .replace("sys:", "[sys] ")
+                                        .replace("hist:", "[hist] ")
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        AsciiText(
+                                            text = readable,
+                                            style = AsciiType.small,
+                                            color = c.fg,
+                                            maxLines = 1,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        AsciiButton(
+                                            label = "show",
+                                            onClick = { onUnhideItemKey(key) },
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

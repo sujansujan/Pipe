@@ -32,9 +32,17 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -108,7 +116,12 @@ import com.sujan.pipe.ui.AsciiDictionaryDetailDialog
 import com.sujan.pipe.ui.AsciiImagePreviewDialog
 import com.sujan.pipe.ui.AsciiThumbnailBadge
 import com.sujan.pipe.ui.AsciiYouTubeThumbBadge
+import com.sujan.pipe.ui.OverlayActionsPanel
+import com.sujan.pipe.ui.PipeActionGlyph
+import com.sujan.pipe.ui.PipeActionIcon
 import com.sujan.pipe.ui.QuickAddInlineCard
+import com.sujan.pipe.ui.buildOverlayActionsForItem
+import com.sujan.pipe.ui.describeActionTarget
 import com.sujan.pipe.ui.ascii.AsciiButton
 import com.sujan.pipe.ui.ascii.AsciiText
 import com.sujan.pipe.ui.ascii.AsciiTextField
@@ -133,6 +146,7 @@ internal fun SleekRaycastOverlay(
     history: List<SearchHistoryEntry>,
     initialUsage: Map<String, Int>,
     initialUniversalAliases: List<UniversalAlias> = emptyList(),
+    initialHiddenItemKeys: Set<String> = emptySet(),
     cardOpacity: Float,
     cornerRadiusDp: Int,
     bottomAnchored: Boolean,
@@ -167,6 +181,10 @@ internal fun SleekRaycastOverlay(
     syncDeltaFiles: suspend () -> List<LocalFileItem> = { emptyList() },
     onRecordUsage: (String) -> Map<String, Int>,
     onSaveUniversalAliases: (List<UniversalAlias>) -> Unit = {},
+    onHideItemKey: (String) -> Set<String> = { emptySet() },
+    onExcludeFolderPath: suspend (String) -> List<LocalFileItem> = { emptyList() },
+    onExcludeFileExtension: suspend (String) -> List<LocalFileItem> = { emptyList() },
+    onOpenContainingFolder: (String) -> Boolean = { false },
     onDispatchUrl: (String, String) -> Boolean,
     onOpenPath: (String) -> Boolean,
     onShareFile: (String) -> Unit,
@@ -208,6 +226,9 @@ internal fun SleekRaycastOverlay(
     var activeBookmarks by remember { mutableStateOf(bookmarks) }
     var activeHistory by remember { mutableStateOf(history) }
     var universalAliases by remember { mutableStateOf(initialUniversalAliases) }
+    var hiddenItemKeys by remember { mutableStateOf(initialHiddenItemKeys) }
+    var actionsMenuOpen by remember { mutableStateOf(false) }
+    var actionsMenuTarget by remember { mutableStateOf<PaletteItem?>(null) }
     var aliasEditTarget by remember { mutableStateOf<UniversalAlias?>(null) }
     var aliasEditText by remember { mutableStateOf(TextFieldValue("")) }
     var usageMap by remember { mutableStateOf(initialUsage) }
@@ -255,6 +276,8 @@ internal fun SleekRaycastOverlay(
             )
         } else null
         aliasEditTarget = null
+        actionsMenuOpen = false
+        actionsMenuTarget = null
         errorMsg = null
         statusMsg = null
     }
@@ -279,6 +302,8 @@ internal fun SleekRaycastOverlay(
     val enterCalcMode: (String) -> Unit = { seedExpr ->
         inlineQuickAdd = null
         aliasEditTarget = null
+        actionsMenuOpen = false
+        actionsMenuTarget = null
         errorMsg = null
         statusMsg = null
         if (seedExpr.isNotBlank()) {
@@ -393,12 +418,13 @@ internal fun SleekRaycastOverlay(
                     isYouTubeListenerEnabled = initialYtListenerEnabled,
                     floccusBookmarks = initialCachedFloccus,
                     includeFloccusInUnified = floccusUnifiedSearch,
+                    hiddenItemKeys = initialHiddenItemKeys,
                 )
             }
         )
     }
 
-    LaunchedEffect(input.text, showIdleSuggestions, activeEngines, activeBookmarks, activeHistory, contacts, installedApps, appShortcuts, universalAliases, storageFiles, scopedFiles, usageMap, clipText, prefixes, dictionaryMatches, dictInstalled, ytHistoryMatches, ytHistoryTotalCount, floccusBookmarks) {
+    LaunchedEffect(input.text, showIdleSuggestions, activeEngines, activeBookmarks, activeHistory, contacts, installedApps, appShortcuts, universalAliases, hiddenItemKeys, storageFiles, scopedFiles, usageMap, clipText, prefixes, dictionaryMatches, dictInstalled, ytHistoryMatches, ytHistoryTotalCount, floccusBookmarks) {
         if (input.text.isBlank() && !showIdleSuggestions) {
             if (results.isNotEmpty()) results = emptyList()
             return@LaunchedEffect
@@ -430,6 +456,7 @@ internal fun SleekRaycastOverlay(
                 isYouTubeListenerEnabled = initialYtListenerEnabled,
                 floccusBookmarks = floccusBookmarks,
                 includeFloccusInUnified = floccusUnifiedSearch,
+                hiddenItemKeys = hiddenItemKeys,
             )
         }
         results = computed
@@ -736,13 +763,53 @@ internal fun SleekRaycastOverlay(
             lastOverlayAutoAlias = ""
             return@LaunchedEffect
         }
-        if (autoLaunchExactAlias && raw != lastOverlayAutoAlias && aliasEditTarget == null && inlineQuickAdd == null) {
+        if (autoLaunchExactAlias && raw != lastOverlayAutoAlias && aliasEditTarget == null && inlineQuickAdd == null && !actionsMenuOpen) {
             val matched = universalAliases.firstOrNull { it.aliasLower == raw }
             val top = results.firstOrNull()
             if (matched != null && top != null && top.usageKey == matched.targetKey) {
                 lastOverlayAutoAlias = raw
                 executeItem(top)
             }
+        }
+    }
+
+    val openActionsFor: (PaletteItem?) -> Unit = { target ->
+        inlineQuickAdd = null
+        aliasEditTarget = null
+        errorMsg = null
+        statusMsg = null
+        actionsMenuTarget = target
+        actionsMenuOpen = true
+    }
+
+    val closeActionsMenu: () -> Unit = {
+        actionsMenuOpen = false
+        actionsMenuTarget = null
+        runCatching { focusRequester.requestFocus() }
+    }
+
+    val openQuickAddCard: () -> Unit = {
+        val raw = input.text.trim().removePrefix("+").removePrefix("add").trim()
+        inlineQuickAdd = PaletteItem.QuickAddAction(
+            kind = QuickAddKind.BOOKMARK,
+            title = "Quick Add",
+            subtitle = "",
+            isReadyToCommit = false,
+            arg1 = raw,
+            arg3 = clipText,
+        )
+    }
+
+    val effectiveHighlightQuery = remember(parsedCommand.mode, parsedCommand.filterQuery) {
+        if (parsedCommand.mode == PromptIntentMode.FILES_ONLY) {
+            val fq = parsedCommand.filterQuery.trim()
+            when {
+                fq.equals("recent", ignoreCase = true) -> ""
+                fq.startsWith("recent ", ignoreCase = true) -> fq.substring(7).trim()
+                else -> fq
+            }
+        } else {
+            parsedCommand.filterQuery
         }
     }
 
@@ -841,6 +908,167 @@ internal fun SleekRaycastOverlay(
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
+            } else if (actionsMenuOpen) {
+                val targetItem = actionsMenuTarget
+                val (targetTitle, targetSubtitle) = remember(targetItem) {
+                    describeActionTarget(targetItem)
+                }
+                val aliasTarget = remember(targetItem, universalAliases) {
+                    targetItem?.let { extractAliasTargetInfo(it, universalAliases) }
+                }
+                val menuActions = remember(targetItem, aliasTarget, activeEngines.size) {
+                    buildOverlayActionsForItem(
+                        item = targetItem,
+                        canOpenAliasEditor = aliasTarget != null,
+                        canDeleteEngine = activeEngines.size > 1,
+                        onExecutePrimary = { executeItem(it) },
+                        onOpenAliasEditor = {
+                            if (aliasTarget != null) {
+                                aliasEditTarget = aliasTarget
+                                aliasEditText = TextFieldValue(aliasTarget.alias, TextRange(aliasTarget.alias.length))
+                            }
+                        },
+                        onCopyText = { text, msg ->
+                            clipboard.setText(AnnotatedString(text))
+                            statusMsg = "ok: $msg"
+                        },
+                        onHideItem = { toHide ->
+                            hiddenItemKeys = onHideItemKey(toHide.usageKey)
+                            statusMsg = "ok: hidden \"${describeActionTarget(toHide).first.take(26)}\" (Settings -> Index to unhide)"
+                        },
+                        onExcludeFolderPath = { exactPath, label ->
+                            statusMsg = "ok: excluded folder \"$label\""
+                            coroutineScope.launch {
+                                val pruned = onExcludeFolderPath(exactPath)
+                                storageFiles = pruned
+                            }
+                        },
+                        onExcludeExtension = { ext ->
+                            statusMsg = "ok: ignoring all .$ext files"
+                            coroutineScope.launch {
+                                val pruned = onExcludeFileExtension(ext)
+                                storageFiles = pruned
+                            }
+                        },
+                        onPreviewImage = { f -> previewImageFile = f },
+                        onShareFile = { f -> onShareFile(f.absolutePath) },
+                        onOpenContainingFolder = { f ->
+                            if (!onOpenContainingFolder(f.absolutePath)) errorMsg = "! could not open parent folder"
+                        },
+                        onToggleFolderPeek = { folderPath ->
+                            expandedFolderPath = if (expandedFolderPath == folderPath) null else folderPath
+                        },
+                        onBookmarkFile = { f ->
+                            val suggestedAlias = f.name.lowercase().filter { it.isLetterOrDigit() }.take(6)
+                            inlineQuickAdd = PaletteItem.QuickAddAction(
+                                kind = QuickAddKind.BOOKMARK,
+                                title = "Add Bookmark for ${f.name}",
+                                subtitle = f.absolutePath,
+                                isReadyToCommit = false,
+                                arg1 = suggestedAlias,
+                                arg2 = f.name,
+                                arg3 = f.absolutePath,
+                                bookmarkKind = if (f.isDirectory) BookmarkKind.FOLDER else BookmarkKind.FILE,
+                            )
+                        },
+                        onAppInfo = { pkg -> onAppInfoApp(pkg) },
+                        onUninstallApp = { pkg -> onUninstallApp(pkg) },
+                        onCallContact = onCallContact,
+                        onSmsContact = onSmsContact,
+                        onWhatsAppContact = onWhatsAppContact,
+                        onWhatsAppBusinessContact = onWhatsAppBusinessContact,
+                        onDirectWhatsAppPersonal = { digits, msg -> onWhatsAppDirectWithMsg(digits, "com.whatsapp", msg) },
+                        onDirectWhatsAppBusiness = { digits, msg -> onWhatsAppDirectWithMsg(digits, "com.whatsapp.w4b", msg) },
+                        onDirectDial = onDialNumber,
+                        onDirectSms = onSmsNumber,
+                        onDirectSaveContact = { rawPhone ->
+                            inlineQuickAdd = PaletteItem.QuickAddAction(
+                                kind = QuickAddKind.CONTACT,
+                                title = "Save Contact",
+                                subtitle = rawPhone,
+                                isReadyToCommit = false,
+                                arg2 = rawPhone,
+                            )
+                        },
+                        onEditBookmark = { bm ->
+                            inlineQuickAdd = PaletteItem.QuickAddAction(
+                                kind = QuickAddKind.BOOKMARK,
+                                title = "Edit Bookmark [${prefixes.bookmarksClean} ${bm.alias}]",
+                                subtitle = bm.target,
+                                isReadyToCommit = false,
+                                arg1 = bm.alias,
+                                arg2 = bm.title,
+                                arg3 = bm.target,
+                                bookmarkKind = bm.kind,
+                                editingId = bm.id,
+                            )
+                        },
+                        onDeleteBookmark = { bm ->
+                            val updated = activeBookmarks.filterNot { it.id == bm.id }
+                            activeBookmarks = updated
+                            onSaveBookmarksList(updated)
+                            statusMsg = "ok: deleted [${prefixes.bookmarksClean} ${bm.alias}]"
+                        },
+                        onEditEngine = { eng ->
+                            inlineQuickAdd = PaletteItem.QuickAddAction(
+                                kind = QuickAddKind.PIPE,
+                                title = "Edit Pipe [${prefixes.pipesClean} ${eng.keyword}]",
+                                subtitle = eng.urlTemplate,
+                                isReadyToCommit = false,
+                                arg1 = eng.keyword,
+                                arg2 = eng.name,
+                                arg3 = eng.urlTemplate,
+                                editingId = eng.id,
+                            )
+                        },
+                        onDeleteEngine = { eng ->
+                            if (activeEngines.size > 1) {
+                                val updated = activeEngines.filterNot { it.id == eng.id }
+                                activeEngines = updated
+                                onSaveEnginesList(updated)
+                                statusMsg = "ok: deleted [${prefixes.pipesClean} ${eng.keyword}]"
+                            }
+                        },
+                        onDeleteHistory = { entry ->
+                            val updated = activeHistory.filterNot { it.id == entry.id }
+                            activeHistory = updated
+                            onSaveHistoryList(updated)
+                            statusMsg = "ok: deleted history \"${entry.rawInput.take(24)}\""
+                        },
+                        onOpenYouTubeWatch = { entry, resume ->
+                            usageMap = onRecordUsage("ytw:${entry.id}")
+                            if (!entry.hasDirectVideoId) statusMsg = "resolving video link..."
+                            onOpenYouTubeWatch(entry, resume)
+                        },
+                        onDeleteYouTubeWatch = { entry ->
+                            ytHistoryMatches = ytHistoryMatches.filterNot { it.id == entry.id }
+                            statusMsg = "ok: removed \"${entry.title.take(24)}\""
+                            coroutineScope.launch {
+                                val remaining = onDeleteYouTubeWatch(entry)
+                                ytHistoryTotalCount = remaining
+                            }
+                        },
+                        onOpenTimerAlarmClockUi = { tItem ->
+                            if (tItem.isAlarm) onSetAlarm(tItem.hour24, tItem.minute, tItem.label, false)
+                            else onStartTimer(tItem.totalSeconds, tItem.label, false)
+                        },
+                        onJumpQuery = { q ->
+                            input = TextFieldValue(q, TextRange(q.length))
+                        },
+                        onOpenCalculator = { enterCalcMode("") },
+                        onOpenQuickAdd = openQuickAddCard,
+                        onOpenFullApp = { onOpenFullApp(input.text) },
+                    )
+                }
+                OverlayActionsPanel(
+                    targetTitle = targetTitle,
+                    targetSubtitle = targetSubtitle,
+                    actions = menuActions,
+                    bottomAnchored = bottomAnchored,
+                    glassSurface = glassSurface,
+                    glassBorder = glassBorder,
+                    onClose = closeActionsMenu,
+                )
             } else {
             val searchBarContent: @Composable () -> Unit = {
             Row(
@@ -876,7 +1104,15 @@ internal fun SleekRaycastOverlay(
                         },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .focusRequester(focusRequester),
+                            .focusRequester(focusRequester)
+                            .onPreviewKeyEvent { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.K && (ev.isCtrlPressed || ev.isMetaPressed)) {
+                                    openActionsFor(results.firstOrNull())
+                                    true
+                                } else {
+                                    false
+                                }
+                            },
                         textStyle = AsciiType.body.copy(color = c.fg),
                         cursorBrush = SolidColor(c.accent),
                         singleLine = true,
@@ -915,38 +1151,40 @@ internal fun SleekRaycastOverlay(
                     spokenLabel = "open t9 calculator",
                 )
 
-                AsciiButton(
-                    label = "+",
-                    primary = inlineQuickAdd != null,
-                    onClick = {
-                        if (inlineQuickAdd != null) {
-                            inlineQuickAdd = null
-                        } else {
-                            val raw = input.text.trim().removePrefix("+").removePrefix("add").trim()
-                            inlineQuickAdd = PaletteItem.QuickAddAction(
-                                kind = QuickAddKind.BOOKMARK,
-                                title = "Quick Add",
-                                subtitle = "",
-                                isReadyToCommit = false,
-                                arg1 = raw,
-                                arg3 = clipText,
-                            )
-                        }
-                    },
-                    spokenLabel = "quick add or manage",
-                )
+                val actionsBtnShape = RoundedCornerShape(6.dp)
+                val actionsBtnSrc = remember { MutableInteractionSource() }
+                val actionsBtnPressed by actionsBtnSrc.collectIsPressedAsState()
+                Box(
+                    modifier = Modifier
+                        .padding(horizontal = 3.dp)
+                        .size(32.dp)
+                        .clip(actionsBtnShape)
+                        .background(
+                            if (actionsBtnPressed || actionsMenuOpen) c.accent.copy(alpha = 0.22f)
+                            else c.accent.copy(alpha = 0.11f),
+                            actionsBtnShape,
+                        )
+                        .border(1.dp, c.accent.copy(alpha = 0.48f), actionsBtnShape)
+                        .clickable(
+                            interactionSource = actionsBtnSrc,
+                            indication = null,
+                            role = Role.Button,
+                            onClick = { openActionsFor(results.firstOrNull()) },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    PipeActionIcon(
+                        glyph = PipeActionGlyph.ACTIONS_MENU,
+                        tint = c.accent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
 
                 if (input.text.isNotEmpty()) {
                     AsciiButton(
                         label = "x",
                         onClick = { input = TextFieldValue("") },
                         spokenLabel = "clear",
-                    )
-                } else if (showMenuBtn) {
-                    AsciiButton(
-                        label = "::",
-                        onClick = { onOpenFullApp(input.text) },
-                        spokenLabel = "open full pipe settings",
                     )
                 }
             }
@@ -1073,12 +1311,13 @@ internal fun SleekRaycastOverlay(
                             item = item,
                             isTop = isTop,
                             highlightBg = glassSurface,
-                            highlightQuery = parsedCommand.filterQuery,
+                            highlightQuery = effectiveHighlightQuery,
                             prefixes = prefixes,
                             customAlias = itemCustomAlias,
                             expandedFolderPath = expandedFolderPath,
                             expandedFolderChildren = expandedFolderChildren,
                             onExecute = { executeItem(item) },
+                            onOpenActionsMenu = { openActionsFor(item) },
                             onOpenAliasEditor = if (aliasTarget != null) {
                                 {
                                     aliasEditTarget = aliasTarget

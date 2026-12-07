@@ -213,6 +213,24 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val excludeFolderTreeLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocumentTree(),
+            ) { uri: Uri? ->
+                if (uri != null) {
+                    val resolvedPath = DeviceIntegrationManager.resolveSafTreeUriToPath(uri)
+                    if (!resolvedPath.isNullOrBlank()) {
+                        viewModel.addExcludedFolder(resolvedPath)
+                        viewModel.setJsonStatusMessage("ok: excluded ${resolvedPath.removePrefix("/storage/emulated/0/")}")
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            val pruned = DeviceIntegrationManager.pruneExcludedFromIndex(applicationContext)
+                            viewModel.updateStorageFiles(pruned)
+                        }
+                    } else {
+                        viewModel.setJsonStatusMessage("! could not resolve selected folder path")
+                    }
+                }
+            }
+
             val ytHistoryExportLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.CreateDocument("application/json"),
             ) { uri: Uri? ->
@@ -638,12 +656,32 @@ class MainActivity : ComponentActivity() {
                 onWhatsAppCountryCodeChange = viewModel::setWhatsAppCountryCode,
                 onAddExcludedFolder = { folder ->
                     viewModel.addExcludedFolder(folder)
-                    refreshDeviceDataAsync(forceRebuild = true)
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        val pruned = DeviceIntegrationManager.pruneExcludedFromIndex(applicationContext)
+                        viewModel.updateStorageFiles(pruned)
+                    }
                 },
                 onRemoveExcludedFolder = { folder ->
                     viewModel.removeExcludedFolder(folder)
                     refreshDeviceDataAsync(forceRebuild = true)
                 },
+                onPickExcludedFolder = {
+                    runCatching { excludeFolderTreeLauncher.launch(null) }
+                        .onFailure { viewModel.setJsonStatusMessage("! could not open folder picker") }
+                },
+                onAddExcludedExtension = { ext ->
+                    viewModel.addExcludedExtension(ext)
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        val pruned = DeviceIntegrationManager.pruneExcludedFromIndex(applicationContext)
+                        viewModel.updateStorageFiles(pruned)
+                    }
+                },
+                onRemoveExcludedExtension = { ext ->
+                    viewModel.removeExcludedExtension(ext)
+                    refreshDeviceDataAsync(forceRebuild = true)
+                },
+                onUnhideItemKey = viewModel::unhideItemKey,
+                onClearHiddenItems = viewModel::clearHiddenItemKeys,
                 onSearchBoxPrefixChange = viewModel::setSearchBoxPrefix,
                 onSearchBoxPlaceholderChange = viewModel::setSearchBoxPlaceholder,
                 onShowScopeBadgeChange = viewModel::setShowSearchBoxScopeBadge,
@@ -975,6 +1013,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        viewModel.reloadExclusionsAndHiddenFromDisk()
         refreshDeviceDataAsync()
     }
 

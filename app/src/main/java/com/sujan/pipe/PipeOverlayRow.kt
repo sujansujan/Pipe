@@ -9,9 +9,11 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -121,6 +123,7 @@ import com.sujan.pipe.ui.extractAliasTargetInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun SleekOverlayRow(
     item: PaletteItem,
@@ -132,6 +135,7 @@ internal fun SleekOverlayRow(
     expandedFolderPath: String?,
     expandedFolderChildren: List<LocalFileItem>,
     onExecute: () -> Unit,
+    onOpenActionsMenu: (() -> Unit)? = null,
     onOpenAliasEditor: (() -> Unit)? = null,
     onSwipeRightSecondary: (() -> Unit)? = null,
     onToggleFolderPeek: (String) -> Unit,
@@ -172,6 +176,16 @@ internal fun SleekOverlayRow(
     }
     val ptr = if (isTop) ">" else " "
     val aliasSuffix = if (!customAlias.isNullOrBlank()) " (@$customAlias)" else ""
+    val rowClickMod = Modifier.combinedClickable(
+        interactionSource = src,
+        indication = null,
+        role = Role.Button,
+        onClick = onExecute,
+        onLongClick = {
+            runCatching { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
+            onOpenActionsMenu?.invoke()
+        },
+    )
     val swipeMod = Modifier.pointerInput(item.usageKey, onOpenAliasEditor, onSwipeRightSecondary) {
         var accumX = 0f
         var triggered = false
@@ -205,7 +219,7 @@ internal fun SleekOverlayRow(
                     .heightIn(min = 42.dp)
                     .clip(rowShape)
                     .background(rowBg, rowShape)
-                    .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onExecute)
+                    .then(rowClickMod)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -231,7 +245,7 @@ internal fun SleekOverlayRow(
                     .heightIn(min = 42.dp)
                     .clip(rowShape)
                     .background(rowBg, rowShape)
-                    .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onExecute)
+                    .then(rowClickMod)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -259,7 +273,7 @@ internal fun SleekOverlayRow(
                     .heightIn(min = 42.dp)
                     .clip(rowShape)
                     .background(rowBg, rowShape)
-                    .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onExecute)
+                    .then(rowClickMod)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -280,7 +294,7 @@ internal fun SleekOverlayRow(
                     .heightIn(min = 42.dp)
                     .clip(rowShape)
                     .background(rowBg, rowShape)
-                    .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onExecute)
+                    .then(rowClickMod)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -304,7 +318,7 @@ internal fun SleekOverlayRow(
                     .heightIn(min = 42.dp)
                     .clip(rowShape)
                     .background(rowBg, rowShape)
-                    .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onExecute)
+                    .then(rowClickMod)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -339,7 +353,7 @@ internal fun SleekOverlayRow(
                     .heightIn(min = 42.dp)
                     .clip(rowShape)
                     .background(rowBg, rowShape)
-                    .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onExecute)
+                    .then(rowClickMod)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -361,7 +375,7 @@ internal fun SleekOverlayRow(
                     .heightIn(min = 42.dp)
                     .clip(rowShape)
                     .background(rowBg, rowShape)
-                    .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onExecute)
+                    .then(rowClickMod)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -390,7 +404,7 @@ internal fun SleekOverlayRow(
                     .heightIn(min = 42.dp)
                     .clip(rowShape)
                     .background(rowBg, rowShape)
-                    .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onExecute)
+                    .then(rowClickMod)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -425,7 +439,7 @@ internal fun SleekOverlayRow(
                         .heightIn(min = 42.dp)
                         .clip(rowShape)
                         .background(rowBg, rowShape)
-                        .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onExecute)
+                        .then(rowClickMod)
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -537,7 +551,7 @@ internal fun SleekOverlayRow(
                     .heightIn(min = 42.dp)
                     .clip(rowShape)
                     .background(rowBg, rowShape)
-                    .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onExecute)
+                    .then(rowClickMod)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -570,7 +584,7 @@ internal fun SleekOverlayRow(
                     .heightIn(min = 42.dp)
                     .clip(rowShape)
                     .background(rowBg, rowShape)
-                    .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onExecute)
+                    .then(rowClickMod)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -607,7 +621,7 @@ internal fun SleekOverlayRow(
                         .heightIn(min = 42.dp)
                         .clip(rowShape)
                         .background(rowBg, rowShape)
-                        .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onExecute)
+                        .then(rowClickMod)
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -703,7 +717,7 @@ internal fun SleekOverlayRow(
                     .heightIn(min = 42.dp)
                     .clip(rowShape)
                     .background(rowBg, rowShape)
-                    .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onExecute)
+                    .then(rowClickMod)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -726,7 +740,7 @@ internal fun SleekOverlayRow(
                     .heightIn(min = 42.dp)
                     .clip(rowShape)
                     .background(rowBg, rowShape)
-                    .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onExecute)
+                    .then(rowClickMod)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -758,7 +772,7 @@ internal fun SleekOverlayRow(
                     .heightIn(min = 42.dp)
                     .clip(rowShape)
                     .background(rowBg, rowShape)
-                    .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onExecute)
+                    .then(rowClickMod)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -782,7 +796,7 @@ internal fun SleekOverlayRow(
                     .heightIn(min = 42.dp)
                     .clip(rowShape)
                     .background(rowBg, rowShape)
-                    .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onExecute)
+                    .then(rowClickMod)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -804,7 +818,7 @@ internal fun SleekOverlayRow(
                     .heightIn(min = 42.dp)
                     .clip(rowShape)
                     .background(rowBg, rowShape)
-                    .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onExecute)
+                    .then(rowClickMod)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -830,7 +844,7 @@ internal fun SleekOverlayRow(
                     .heightIn(min = 42.dp)
                     .clip(rowShape)
                     .background(rowBg, rowShape)
-                    .clickable(interactionSource = src, indication = null, role = Role.Button, onClick = onExecute)
+                    .then(rowClickMod)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

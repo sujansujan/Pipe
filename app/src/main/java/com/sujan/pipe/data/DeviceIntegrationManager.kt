@@ -30,6 +30,8 @@ object DeviceIntegrationManager {
     fun syncIncrementalMediaStoreDelta(context: Context, force: Boolean = false): List<LocalFileItem> =
         FileIndexManager.syncIncrementalMediaStoreDelta(context, force)
     fun refreshRecentStorageFiles(context: Context): List<LocalFileItem> = FileIndexManager.refreshRecentStorageFiles(context)
+    fun pruneExcludedFromIndex(context: Context): List<LocalFileItem> = FileIndexManager.pruneExcludedFromIndex(context)
+    fun resolveSafTreeUriToPath(uri: android.net.Uri): String? = FileIndexManager.resolveSafTreeUriToPath(uri)
     fun rebuildAndSaveStorageIndex(context: Context, bookmarks: List<PipeBookmark>): List<LocalFileItem> =
         FileIndexManager.rebuildAndSaveStorageIndex(context, bookmarks)
     fun isIndexStale(context: Context): Boolean = FileIndexManager.isIndexStale(context)

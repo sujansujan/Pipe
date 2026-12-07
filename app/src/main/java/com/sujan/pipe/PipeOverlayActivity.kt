@@ -172,6 +172,7 @@ class PipeOverlayActivity : ComponentActivity() {
         val history = repository.loadHistory()
         val initialUsage = repository.loadUsageCounts()
         val initialUniversalAliases = repository.loadUniversalAliases()
+        val initialHiddenItemKeys = repository.loadHiddenItemKeys()
 
         val forceDark = repository.loadOverlayForceDark()
         val resolvedMode = if (forceDark) ThemeMode.Dark else repository.loadThemeMode()
@@ -207,6 +208,7 @@ class PipeOverlayActivity : ComponentActivity() {
                     history = history,
                     initialUsage = initialUsage,
                     initialUniversalAliases = initialUniversalAliases,
+                    initialHiddenItemKeys = initialHiddenItemKeys,
                     cardOpacity = cardOpacity,
                     cornerRadiusDp = cornerRadiusDp,
                     bottomAnchored = bottomAnchored,
@@ -317,6 +319,34 @@ class PipeOverlayActivity : ComponentActivity() {
                     },
                     onRecordUsage = { key -> repository.incrementUsage(key) },
                     onSaveUniversalAliases = { updated -> repository.saveUniversalAliases(updated) },
+                    onHideItemKey = { key -> repository.hideItemKey(key) },
+                    onExcludeFolderPath = { exactPath ->
+                        val cur = repository.loadExcludedFolders()
+                        if (cur.none { it.equals(exactPath, ignoreCase = true) }) {
+                            repository.saveExcludedFolders(cur + exactPath)
+                        }
+                        withContext(Dispatchers.IO) {
+                            DeviceIntegrationManager.pruneExcludedFromIndex(applicationContext)
+                        }
+                    },
+                    onExcludeFileExtension = { rawExt ->
+                        val clean = rawExt.trim().lowercase().removePrefix(".")
+                        if (clean.isNotEmpty()) {
+                            val cur = repository.loadExcludedExtensions()
+                            if (clean !in cur) {
+                                repository.saveExcludedExtensions(cur + clean)
+                            }
+                        }
+                        withContext(Dispatchers.IO) {
+                            DeviceIntegrationManager.pruneExcludedFromIndex(applicationContext)
+                        }
+                    },
+                    onOpenContainingFolder = { filePath ->
+                        val parent = java.io.File(filePath).parent
+                        val ok = !parent.isNullOrBlank() && DeviceIntegrationManager.openLocalFileOrFolder(this, parent)
+                        if (ok) finish()
+                        ok
+                    },
                     onDispatchUrl = { rawInput, url ->
                         val ok = DeviceIntegrationManager.openUrlExcludingSelf(this, url)
                         if (ok) {

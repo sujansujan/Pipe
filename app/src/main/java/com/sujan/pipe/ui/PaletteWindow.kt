@@ -461,7 +461,16 @@ fun AsciiRaycastPaletteWindow(
                             isTop = isTop,
                             prefixes = prefixes,
                             customAlias = itemCustomAlias,
-                            highlightQuery = parsedCommand.filterQuery,
+                            highlightQuery = if (parsedCommand.mode == PromptIntentMode.FILES_ONLY) {
+                                val fq = parsedCommand.filterQuery.trim()
+                                when {
+                                    fq.equals("recent", ignoreCase = true) -> ""
+                                    fq.startsWith("recent ", ignoreCase = true) -> fq.substring(7).trim()
+                                    else -> fq
+                                }
+                            } else {
+                                parsedCommand.filterQuery
+                            },
                             isFolderExpanded = folderPath != null && expandedFolderPath == folderPath,
                             expandedChildren = if (folderPath != null && expandedFolderPath == folderPath) expandedFolderChildren else emptyList(),
                             onExecute = { onExecuteItem(item) },

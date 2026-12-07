@@ -1,9 +1,21 @@
 package com.sujan.pipe
 
 import com.sujan.pipe.data.DeviceIntegrationManager
+import com.sujan.pipe.data.FileIndexManager
+import com.sujan.pipe.domain.BackupSerializer
+import com.sujan.pipe.domain.PaletteItem
+import com.sujan.pipe.domain.QueryRouter
+import com.sujan.pipe.model.BackupAppSettings
+import com.sujan.pipe.model.ContactItem
+import com.sujan.pipe.model.DefaultEngines
+import com.sujan.pipe.model.FullBackupBundle
+import com.sujan.pipe.model.InstalledAppItem
 import com.sujan.pipe.model.LocalFileItem
+import com.sujan.pipe.model.PipeBookmark
+import com.sujan.pipe.ui.extractFileExtensionForExclude
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -65,5 +77,201 @@ class IncrementalFileIndexTest {
         assertEquals(0, result.updatedCount)
         assertEquals(0, result.deletedCount)
         assertEquals(1, result.items.size)
+    }
+
+    @Test
+    fun `isEntryExcluded matches exact folder path without colliding with same-name folders elsewhere`() {
+        val excludedFolders = listOf("/storage/emulated/0/Audiobooks/Temp", "Audiobooks/!Smart")
+        // Exact folder and nested children are excluded
+        assertTrue(
+            FileIndexManager.isEntryExcluded(
+                name = "Temp",
+                absPath = "/storage/emulated/0/Audiobooks/Temp",
+                isDirectory = true,
+                excludedFolders = excludedFolders,
+                excludedExtensions = emptyList(),
+            )
+        )
+        assertTrue(
+            FileIndexManager.isEntryExcluded(
+                name = "clip.mp3",
+                absPath = "/storage/emulated/0/Audiobooks/Temp/clip.mp3",
+                isDirectory = false,
+                excludedFolders = excludedFolders,
+                excludedExtensions = emptyList(),
+            )
+        )
+        assertTrue(
+            FileIndexManager.isEntryExcluded(
+                name = "state.json",
+                absPath = "/storage/emulated/0/Audiobooks/!Smart/state.json",
+                isDirectory = false,
+                excludedFolders = excludedFolders,
+                excludedExtensions = emptyList(),
+            )
+        )
+        // Same leaf folder name in another parent MUST NOT be excluded!
+        assertFalse(
+            FileIndexManager.isEntryExcluded(
+                name = "Temp",
+                absPath = "/storage/emulated/0/Documents/Temp",
+                isDirectory = true,
+                excludedFolders = excludedFolders,
+                excludedExtensions = emptyList(),
+            )
+        )
+        assertFalse(
+            FileIndexManager.isEntryExcluded(
+                name = "notes.txt",
+                absPath = "/storage/emulated/0/Documents/Temp/notes.txt",
+                isDirectory = false,
+                excludedFolders = excludedFolders,
+                excludedExtensions = emptyList(),
+            )
+        )
+        // Prefix-similar folder name MUST NOT collide (`Temp2` vs `Temp`)
+        assertFalse(
+            FileIndexManager.isEntryExcluded(
+                name = "notes.txt",
+                absPath = "/storage/emulated/0/Audiobooks/Temp2/notes.txt",
+                isDirectory = false,
+                excludedFolders = excludedFolders,
+                excludedExtensions = emptyList(),
+            )
+        )
+    }
+
+    @Test
+    fun `isEntryExcluded filters file extensions case-insensitively and never excludes directories by extension`() {
+        val exts = listOf("dat", ".TMP", "sabp.dat")
+        assertTrue(
+            FileIndexManager.isEntryExcluded(
+                name = "position.sabp.dat",
+                absPath = "/storage/emulated/0/Audiobooks/Book1/position.sabp.dat",
+                isDirectory = false,
+                excludedFolders = emptyList(),
+                excludedExtensions = exts,
+            )
+        )
+        assertTrue(
+            FileIndexManager.isEntryExcluded(
+                name = "CACHE.tmp",
+                absPath = "/storage/emulated/0/Download/CACHE.tmp",
+                isDirectory = false,
+                excludedFolders = emptyList(),
+                excludedExtensions = exts,
+            )
+        )
+        assertFalse(
+            FileIndexManager.isEntryExcluded(
+                name = "audiobook.mp3",
+                absPath = "/storage/emulated/0/Audiobooks/Book1/audiobook.mp3",
+                isDirectory = false,
+                excludedFolders = emptyList(),
+                excludedExtensions = exts,
+            )
+        )
+        // Directories are not matched by file extension filter
+        assertFalse(
+            FileIndexManager.isEntryExcluded(
+                name = "folder.dat",
+                absPath = "/storage/emulated/0/Download/folder.dat",
+                isDirectory = true,
+                excludedFolders = emptyList(),
+                excludedExtensions = exts,
+            )
+        )
+    }
+
+    @Test
+    fun `QueryRouter hides specific files, apps, contacts, and bookmarks listed in hiddenItemKeys`() {
+        val fileKeep = LocalFileItem("resume.pdf", "/storage/emulated/0/Documents/resume.pdf", false, "Documents", 2048L, 10_000L)
+        val fileHide = LocalFileItem("position.sabp.dat", "/storage/emulated/0/Audiobooks/position.sabp.dat", false, "Audiobooks", 512L, 20_000L)
+        val appKeep = InstalledAppItem("Firefox", "org.mozilla.firefox")
+        val appHide = InstalledAppItem("Files Junk", "com.example.junk")
+        val contactHide = ContactItem("1", "Spam Caller", "+9779800000000")
+        val bmHide = PipeBookmark("bm1", "secret", "Secret Note", "https://example.com")
+
+        val hidden = setOf(
+            "file:${fileHide.absolutePath}",
+            "app:${appHide.packageName}",
+            "contact:${contactHide.cleanPhone}",
+            "bm:${bmHide.id}",
+        )
+
+        val fileResults = QueryRouter.buildPaletteResults(
+            rawInput = "f ",
+            engines = DefaultEngines.LIST,
+            bookmarks = listOf(bmHide),
+            contacts = listOf(contactHide),
+            storageFiles = listOf(fileKeep, fileHide),
+            scopedFolderFiles = emptyList(),
+            history = emptyList(),
+            usageMap = emptyMap(),
+            installedApps = listOf(appKeep, appHide),
+            hiddenItemKeys = hidden,
+        )
+        val filePaths = fileResults.filterIsInstance<PaletteItem.FileAction>().map { it.file.absolutePath }
+        assertTrue(fileKeep.absolutePath in filePaths)
+        assertFalse(fileHide.absolutePath in filePaths)
+
+        val appResults = QueryRouter.buildPaletteResults(
+            rawInput = "app ",
+            engines = DefaultEngines.LIST,
+            bookmarks = listOf(bmHide),
+            contacts = listOf(contactHide),
+            storageFiles = listOf(fileKeep, fileHide),
+            scopedFolderFiles = emptyList(),
+            history = emptyList(),
+            usageMap = emptyMap(),
+            installedApps = listOf(appKeep, appHide),
+            hiddenItemKeys = hidden,
+        )
+        val appPkgs = appResults.filterIsInstance<PaletteItem.AppAction>().map { it.app.packageName }
+        assertTrue(appKeep.packageName in appPkgs)
+        assertFalse(appHide.packageName in appPkgs)
+
+        val contactResults = QueryRouter.buildPaletteResults(
+            rawInput = "c spam",
+            engines = DefaultEngines.LIST,
+            bookmarks = listOf(bmHide),
+            contacts = listOf(contactHide),
+            storageFiles = emptyList(),
+            scopedFolderFiles = emptyList(),
+            history = emptyList(),
+            usageMap = emptyMap(),
+            installedApps = emptyList(),
+            hiddenItemKeys = hidden,
+        )
+        assertTrue(contactResults.filterIsInstance<PaletteItem.ContactAction>().isEmpty())
+    }
+
+    @Test
+    fun `BackupSerializer v3 round-trips excludedExtensions and hiddenItemKeys`() {
+        val original = FullBackupBundle(
+            engines = DefaultEngines.LIST,
+            appSettings = BackupAppSettings(
+                excludedFolders = listOf("/storage/emulated/0/Audiobooks/!Smart", ".thumbnails"),
+                excludedExtensions = listOf("dat", "tmp", "sabp.dat"),
+                hiddenItemKeys = listOf("file:/storage/emulated/0/Download/junk.dat", "app:com.example.bloat"),
+            ),
+        )
+        val json = BackupSerializer.exportFullBackupToJson(original)
+        val restored = BackupSerializer.importFullBackupFromJson(json)
+        assertEquals(listOf("/storage/emulated/0/Audiobooks/!Smart", ".thumbnails"), restored.appSettings.excludedFolders)
+        assertEquals(listOf("dat", "tmp", "sabp.dat"), restored.appSettings.excludedExtensions)
+        assertEquals(
+            listOf("file:/storage/emulated/0/Download/junk.dat", "app:com.example.bloat"),
+            restored.appSettings.hiddenItemKeys,
+        )
+    }
+
+    @Test
+    fun `extractFileExtensionForExclude extracts clean lowercase extension or null`() {
+        assertEquals("dat", extractFileExtensionForExclude("position.sabp.dat", isDirectory = false))
+        assertEquals("pdf", extractFileExtensionForExclude("Invoice_2026.PDF", isDirectory = false))
+        assertNull(extractFileExtensionForExclude("Audiobooks", isDirectory = true))
+        assertNull(extractFileExtensionForExclude("README", isDirectory = false))
+        assertNull(extractFileExtensionForExclude(".gitignore", isDirectory = false))
     }
 }

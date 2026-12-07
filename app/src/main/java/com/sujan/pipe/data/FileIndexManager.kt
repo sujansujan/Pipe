@@ -214,15 +214,10 @@ object FileIndexManager {
         val rootDir = Environment.getExternalStorageDirectory()
         val rootPrefix = rootDir.absolutePath
         val excludedPatterns = repo.loadExcludedFolders()
-            .map { it.trim().lowercase() }
-            .filter { it.isNotEmpty() }
+        val excludedExtensions = repo.loadExcludedExtensions()
 
-        fun isExcluded(name: String, absPath: String): Boolean {
-            if (name.startsWith(".") || absPath.contains("/Android/data") || absPath.contains("/Android/obb")) return true
-            val lowerName = name.lowercase()
-            val lowerPath = absPath.lowercase()
-            return excludedPatterns.any { pat -> lowerName == pat || lowerPath.contains("/$pat/") || lowerPath.endsWith("/$pat") }
-        }
+        fun isExcluded(name: String, absPath: String, isDir: Boolean = false): Boolean =
+            isEntryExcluded(name, absPath, isDir, excludedPatterns, excludedExtensions, rootPrefix)
 
         fun relativeParent(file: File): String {
             val parentPath = file.parentFile?.absolutePath ?: return "storage"
@@ -262,7 +257,7 @@ object FileIndexManager {
             val dName = dir.name
             if (dName == "Download" || dName == "DCIM" || dName == "Documents") {
                 dir.listFiles()?.forEach { sub ->
-                    if (sub.isDirectory && !isExcluded(sub.name, sub.absolutePath) && sub.canRead()) {
+                    if (sub.isDirectory && !isExcluded(sub.name, sub.absolutePath, isDir = true) && sub.canRead()) {
                         dirsToCheck.add(sub)
                     }
                 }
@@ -281,8 +276,8 @@ object FileIndexManager {
             hotDirLastModified[dirPath] = dirMtime
             for (child in children) {
                 val abs = child.absolutePath
-                if (isExcluded(child.name, abs)) continue
                 val isDir = child.isDirectory
+                if (isExcluded(child.name, abs, isDir = isDir)) continue
                 freshByPath[abs] = LocalFileItem(
                     name = child.name,
                     absolutePath = abs,
@@ -333,7 +328,7 @@ object FileIndexManager {
                     while (cursor.moveToNext() && count < maxRows) {
                         val path = cursor.getString(dataCol) ?: continue
                         val name = path.substringAfterLast('/')
-                        if (path.contains("/.") || isExcluded(name, path)) continue
+                        if (path.contains("/.") || isExcluded(name, path, isDir = false)) continue
                         val f = File(path)
                         if (!f.exists() || f.isDirectory) continue
                         val size = if (sizeCol >= 0) cursor.getLong(sizeCol).coerceAtLeast(f.length()) else f.length()
@@ -486,16 +481,12 @@ object FileIndexManager {
         val seenPaths = HashSet<String>()
         val rootDir = Environment.getExternalStorageDirectory()
         val rootPrefix = rootDir.absolutePath
-        val excludedPatterns = PipeRepository(context).loadExcludedFolders()
-            .map { it.trim().lowercase() }
-            .filter { it.isNotEmpty() }
+        val repo = PipeRepository(context)
+        val excludedPatterns = repo.loadExcludedFolders()
+        val excludedExtensions = repo.loadExcludedExtensions()
 
-        fun isExcludedPath(name: String, absPath: String): Boolean {
-            if (absPath.contains("/Android/data") || absPath.contains("/Android/obb")) return true
-            val lowerName = name.lowercase()
-            val lowerPath = absPath.lowercase()
-            return excludedPatterns.any { pat -> lowerName == pat || lowerPath.contains("/$pat/") || lowerPath.endsWith("/$pat") }
-        }
+        fun isExcludedPath(name: String, absPath: String, isDir: Boolean): Boolean =
+            isEntryExcluded(name, absPath, isDir, excludedPatterns, excludedExtensions, rootPrefix)
 
         fun computeRelativeParent(file: File): String {
             val parentPath = file.parentFile?.absolutePath ?: return "storage"
@@ -517,6 +508,7 @@ object FileIndexManager {
                     seenPaths = seenPaths,
                     out = results,
                     relativeParentFn = ::computeRelativeParent,
+                    excludedCheck = ::isExcludedPath,
                 )
             }
             return results
@@ -555,7 +547,7 @@ object FileIndexManager {
                 if (dataCol >= 0) {
                     while (cursor.moveToNext() && results.size < 30_000) {
                         val path = cursor.getString(dataCol) ?: continue
-                        if (path.contains("/.") || isExcludedPath(path.substringAfterLast('/'), path)) continue
+                        if (path.contains("/.") || isExcludedPath(path.substringAfterLast('/'), path, false)) continue
                         if (seenPaths.add(path)) {
                             val f = File(path)
                             if (f.exists()) {
@@ -611,7 +603,7 @@ object FileIndexManager {
         seenPaths: HashSet<String>,
         out: MutableList<LocalFileItem>,
         relativeParentFn: (File) -> String,
-        excludedCheck: (String, String) -> Boolean = { _, abs -> abs.contains("/Android/data") || abs.contains("/Android/obb") },
+        excludedCheck: (String, String, Boolean) -> Boolean = { _, abs, _ -> abs.contains("/Android/data") || abs.contains("/Android/obb") },
     ) {
         val queue = ArrayDeque<Pair<File, Int>>()
         for (r in roots) {
@@ -631,9 +623,8 @@ object FileIndexManager {
                 val name = child.name
                 if (name.startsWith(".")) continue
                 val abs = child.absolutePath
-                if (excludedCheck(name, abs)) continue
-
                 val isDir = child.isDirectory
+                if (excludedCheck(name, abs, isDir)) continue
                 if (seenPaths.add(abs)) {
                     out.add(
                         LocalFileItem(
@@ -651,6 +642,103 @@ object FileIndexManager {
                 }
             }
         }
+    }
+
+    /**
+     * Pure, unit-testable exclusion matcher supporting:
+     * 1. Exact folder paths (entries containing `/`, e.g. `/storage/emulated/0/Audiobooks/Temp`
+     *    or relative `Audiobooks/Temp`) — matches ONLY that specific folder & its subtree,
+     *    never colliding with other folders sharing the same leaf name.
+     * 2. Legacy folder-name patterns (entries without `/`, e.g. `.Statuses`, `.thumbnails`).
+     * 3. File extension exclusions (e.g. `dat`, `tmp`, `sabp.dat`, `.log`) for non-directories.
+     */
+    internal fun isEntryExcluded(
+        name: String,
+        absPath: String,
+        isDirectory: Boolean,
+        excludedFolders: List<String>,
+        excludedExtensions: List<String>,
+        rootPrefix: String = "/storage/emulated/0",
+    ): Boolean {
+        if (name.startsWith(".") || absPath.contains("/Android/data") || absPath.contains("/Android/obb")) {
+            return true
+        }
+        val lowerName = name.lowercase()
+        val lowerPath = absPath.replace('\\', '/').trimEnd('/').lowercase()
+        val lowerRoot = rootPrefix.replace('\\', '/').trimEnd('/').lowercase()
+
+        for (rawPat in excludedFolders) {
+            val pat = rawPat.trim().replace('\\', '/').trimEnd('/').lowercase()
+            if (pat.isEmpty()) continue
+            if (pat.contains('/')) {
+                val targetPath = if (pat.startsWith("/")) pat else "$lowerRoot/${pat.trimStart('/')}"
+                if (lowerPath == targetPath || lowerPath.startsWith("$targetPath/")) {
+                    return true
+                }
+            } else {
+                if (lowerName == pat || lowerPath.contains("/$pat/") || lowerPath.endsWith("/$pat")) {
+                    return true
+                }
+            }
+        }
+
+        if (!isDirectory && excludedExtensions.isNotEmpty()) {
+            for (rawExt in excludedExtensions) {
+                val ext = rawExt.trim().lowercase().removePrefix(".")
+                if (ext.isNotEmpty() && lowerName.endsWith(".$ext") && lowerName.length > ext.length + 1) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    /**
+     * Instantly prunes any cached files/folders matching the user's current `excludedFolders` or
+     * `excludedExtensions` from both RAM and `pipe_file_index_v1.tsv` (<5ms, zero disk walk).
+     */
+    fun pruneExcludedFromIndex(context: Context): List<LocalFileItem> {
+        val appCtx = context.applicationContext
+        val repo = PipeRepository(appCtx)
+        val excludedFolders = repo.loadExcludedFolders()
+        val excludedExtensions = repo.loadExcludedExtensions()
+        val rootPrefix = Environment.getExternalStorageDirectory().absolutePath
+        synchronized(indexWriteLock) {
+            val current = memoryFileIndex ?: getCachedStorageFiles(appCtx)
+            val filtered = current.filterNot { item ->
+                isEntryExcluded(
+                    name = item.name,
+                    absPath = item.absolutePath,
+                    isDirectory = item.isDirectory,
+                    excludedFolders = excludedFolders,
+                    excludedExtensions = excludedExtensions,
+                    rootPrefix = rootPrefix,
+                )
+            }
+            if (filtered.size != current.size) {
+                memoryFileIndex = filtered
+                writeFileIndexCacheLocked(appCtx, filtered, updateFullTimestamp = false)
+            }
+            return filtered
+        }
+    }
+
+    /**
+     * Converts an Android SAF `OpenDocumentTree` URI (`content://com.android.externalstorage.documents/tree/primary%3A...`)
+     * into an exact filesystem path like `/storage/emulated/0/Audiobooks/!Smart`.
+     */
+    fun resolveSafTreeUriToPath(uri: Uri): String? {
+        val docId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return null
+        val colon = docId.indexOf(':')
+        if (colon <= 0) return null
+        val volume = docId.substring(0, colon)
+        val relPath = docId.substring(colon + 1).trimStart('/').trimEnd('/')
+        val root = if (volume.equals("primary", ignoreCase = true)) {
+            Environment.getExternalStorageDirectory().absolutePath
+        } else {
+            "/storage/$volume"
+        }
+        return if (relPath.isEmpty()) root else "$root/$relPath"
     }
 
     private val thumbnailCache = object : android.util.LruCache<String, android.graphics.Bitmap>(48) {}

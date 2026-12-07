@@ -237,6 +237,8 @@ class PipeRepository(context: Context) {
             dictionaryInstalled = OfflineDictionaryManager.isDictionaryInstalled(appContext),
             dictionarySourceName = loadDictionarySourceName(),
             dictionarySourcePath = loadDictionarySourcePath(),
+            excludedExtensions = loadExcludedExtensions(),
+            hiddenItemKeys = loadHiddenItemKeys().sorted(),
         ),
     )
 
@@ -314,6 +316,12 @@ class PipeRepository(context: Context) {
             s.floccusUnifiedSearch?.let(::saveFloccusUnifiedSearch)
             if (!s.dictionarySourcePath.isNullOrBlank()) {
                 prefs.edit().putString("dict_source_path_v1", s.dictionarySourcePath.trim()).apply()
+            }
+            if (s.excludedExtensions.isNotEmpty()) {
+                saveExcludedExtensions(s.excludedExtensions)
+            }
+            if (s.hiddenItemKeys.isNotEmpty()) {
+                saveHiddenItemKeys(s.hiddenItemKeys.toSet())
             }
         }
     }
@@ -585,7 +593,58 @@ class PipeRepository(context: Context) {
     }
 
     fun saveExcludedFolders(folders: List<String>) {
-        prefs.edit().putString("excluded_folders_v1", folders.map { it.trim() }.filter { it.isNotEmpty() }.joinToString(",")).apply()
+        prefs.edit().putString("excluded_folders_v1", folders.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(",")).apply()
+    }
+
+    fun loadExcludedExtensions(): List<String> {
+        val raw = prefs.getString("excluded_extensions_v1", "") ?: ""
+        return raw.split(',')
+            .map { it.trim().lowercase().removePrefix(".") }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }
+
+    fun saveExcludedExtensions(extensions: List<String>) {
+        val cleaned = extensions
+            .map { it.trim().lowercase().removePrefix(".") }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        prefs.edit().putString("excluded_extensions_v1", cleaned.joinToString(",")).apply()
+    }
+
+    fun loadHiddenItemKeys(): Set<String> {
+        val raw = prefs.getString("hidden_item_keys_v1", null) ?: return emptySet()
+        return try {
+            val arr = JSONArray(raw)
+            buildSet {
+                for (i in 0 until arr.length()) {
+                    val key = arr.optString(i, "").trim()
+                    if (key.isNotEmpty()) add(key)
+                }
+            }
+        } catch (_: Exception) {
+            emptySet()
+        }
+    }
+
+    fun saveHiddenItemKeys(keys: Set<String>) {
+        val arr = JSONArray()
+        keys.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted().forEach { arr.put(it) }
+        prefs.edit().putString("hidden_item_keys_v1", arr.toString()).apply()
+    }
+
+    fun hideItemKey(key: String): Set<String> {
+        val clean = key.trim()
+        if (clean.isEmpty()) return loadHiddenItemKeys()
+        val updated = loadHiddenItemKeys() + clean
+        saveHiddenItemKeys(updated)
+        return updated
+    }
+
+    fun unhideItemKey(key: String): Set<String> {
+        val updated = loadHiddenItemKeys() - key.trim()
+        saveHiddenItemKeys(updated)
+        return updated
     }
 
     fun loadSearchBoxPrefix(): String = prefs.getString("search_box_prefix_v1", "> ") ?: "> "

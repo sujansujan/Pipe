@@ -416,6 +416,66 @@ object QueryRouter {
         isYouTubeListenerEnabled: Boolean = false,
         floccusBookmarks: List<FloccusBookmarkItem> = emptyList(),
         includeFloccusInUnified: Boolean = true,
+        hiddenItemKeys: Set<String> = emptySet(),
+    ): List<PaletteItem> {
+        val effectiveBookmarks = if (hiddenItemKeys.isEmpty()) bookmarks else bookmarks.filterNot { "bm:${it.id}" in hiddenItemKeys }
+        val effectiveContacts = if (hiddenItemKeys.isEmpty()) contacts else contacts.filterNot { "contact:${it.cleanPhone}" in hiddenItemKeys }
+        val effectiveStorageFiles = if (hiddenItemKeys.isEmpty()) storageFiles else storageFiles.filterNot { "file:${it.absolutePath}" in hiddenItemKeys }
+        val effectiveScopedFiles = if (hiddenItemKeys.isEmpty()) scopedFolderFiles else scopedFolderFiles.filterNot { "file:${it.absolutePath}" in hiddenItemKeys }
+        val effectiveApps = if (hiddenItemKeys.isEmpty()) installedApps else installedApps.filterNot { "app:${it.packageName}" in hiddenItemKeys }
+        val effectiveShortcuts = if (hiddenItemKeys.isEmpty()) appShortcuts else appShortcuts.filterNot { it.usageKey in hiddenItemKeys }
+        val effectiveFloccus = if (hiddenItemKeys.isEmpty()) floccusBookmarks else floccusBookmarks.filterNot { it.usageKey in hiddenItemKeys }
+        val effectiveHistory = if (hiddenItemKeys.isEmpty()) history else history.filterNot { "hist:${it.rawInput.lowercase()}" in hiddenItemKeys }
+        val rawResults = buildPaletteResultsInternal(
+            rawInput = rawInput,
+            engines = engines,
+            bookmarks = effectiveBookmarks,
+            contacts = effectiveContacts,
+            storageFiles = effectiveStorageFiles,
+            scopedFolderFiles = effectiveScopedFiles,
+            history = effectiveHistory,
+            usageMap = usageMap,
+            installedApps = effectiveApps,
+            appShortcuts = effectiveShortcuts,
+            universalAliases = universalAliases,
+            clipboardText = clipboardText,
+            prefixes = prefixes,
+            dictionaryMatches = dictionaryMatches,
+            isDictionaryInstalled = isDictionaryInstalled,
+            whatsAppFlavor = whatsAppFlavor,
+            whatsAppCountryCode = whatsAppCountryCode,
+            youtubeHistoryMatches = youtubeHistoryMatches,
+            youtubeHistoryTotalCount = youtubeHistoryTotalCount,
+            isYouTubeListenerEnabled = isYouTubeListenerEnabled,
+            floccusBookmarks = effectiveFloccus,
+            includeFloccusInUnified = includeFloccusInUnified,
+        )
+        return if (hiddenItemKeys.isEmpty()) rawResults else rawResults.filterNot { it.usageKey in hiddenItemKeys }
+    }
+
+    private fun buildPaletteResultsInternal(
+        rawInput: String,
+        engines: List<SearchEngine>,
+        bookmarks: List<PipeBookmark>,
+        contacts: List<ContactItem>,
+        storageFiles: List<LocalFileItem>,
+        scopedFolderFiles: List<LocalFileItem>,
+        history: List<SearchHistoryEntry>,
+        usageMap: Map<String, Int>,
+        installedApps: List<InstalledAppItem> = emptyList(),
+        appShortcuts: List<AppShortcutItem> = emptyList(),
+        universalAliases: List<UniversalAlias> = emptyList(),
+        clipboardText: String = "",
+        prefixes: PrefixConfig = PrefixConfig(),
+        dictionaryMatches: List<DictionaryEntry> = emptyList(),
+        isDictionaryInstalled: Boolean = false,
+        whatsAppFlavor: WhatsAppFlavor = WhatsAppFlavor.BOTH,
+        whatsAppCountryCode: String = "977",
+        youtubeHistoryMatches: List<YouTubeWatchEntry> = emptyList(),
+        youtubeHistoryTotalCount: Int = 0,
+        isYouTubeListenerEnabled: Boolean = false,
+        floccusBookmarks: List<FloccusBookmarkItem> = emptyList(),
+        includeFloccusInUnified: Boolean = true,
     ): List<PaletteItem> {
         val cmd = parsePromptCommand(rawInput, bookmarks, engines, prefixes)
         val filterQueryLower = cmd.filterQuery.trim().lowercase()

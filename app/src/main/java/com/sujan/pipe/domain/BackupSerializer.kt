@@ -169,6 +169,12 @@ object BackupSerializer {
             s.dictionaryInstalled?.let { sObj.put("dictionaryInstalled", it) }
             s.dictionarySourceName?.let { sObj.put("dictionarySourceName", it) }
             s.dictionarySourcePath?.let { sObj.put("dictionarySourcePath", it) }
+            val extArr = JSONArray()
+            s.excludedExtensions.forEach { extArr.put(it) }
+            sObj.put("excludedExtensions", extArr)
+            val hiddenArr = JSONArray()
+            s.hiddenItemKeys.forEach { hiddenArr.put(it) }
+            sObj.put("hiddenItemKeys", hiddenArr)
             root.put("appSettings", sObj)
         }
 
@@ -384,6 +390,24 @@ object BackupSerializer {
                     }
                 }
             }
+            val parsedExcludedExts = buildList {
+                val arr = settingsObj.optJSONArray("excludedExtensions")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val ext = arr.optString(i, "").trim().lowercase().removePrefix(".")
+                        if (ext.isNotEmpty()) add(ext)
+                    }
+                }
+            }
+            val parsedHiddenKeys = buildList {
+                val arr = settingsObj.optJSONArray("hiddenItemKeys")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val key = arr.optString(i, "").trim()
+                        if (key.isNotEmpty()) add(key)
+                    }
+                }
+            }
 
             BackupAppSettings(
                 themeMode = optStr("themeMode"),
@@ -416,6 +440,8 @@ object BackupSerializer {
                 dictionaryInstalled = optBool("dictionaryInstalled"),
                 dictionarySourceName = optStr("dictionarySourceName"),
                 dictionarySourcePath = optStr("dictionarySourcePath"),
+                excludedExtensions = parsedExcludedExts,
+                hiddenItemKeys = parsedHiddenKeys,
             )
         } else null
 

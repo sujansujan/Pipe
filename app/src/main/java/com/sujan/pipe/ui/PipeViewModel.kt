@@ -99,6 +99,8 @@ data class PipeUiState(
     val whatsAppFlavor: com.sujan.pipe.model.WhatsAppFlavor = com.sujan.pipe.model.WhatsAppFlavor.BOTH,
     val whatsAppCountryCode: String = "977",
     val excludedFolders: List<String> = listOf(".Statuses", ".thumbnails"),
+    val excludedExtensions: List<String> = emptyList(),
+    val hiddenItemKeys: Set<String> = emptySet(),
     val searchBoxPrefix: String = "> ",
     val searchBoxPlaceholder: String = "pipe for???",
     val showSearchBoxScopeBadge: Boolean = true,
@@ -211,6 +213,8 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
             whatsAppFlavor = repository.loadWhatsAppFlavor(),
             whatsAppCountryCode = repository.loadWhatsAppCountryCode(),
             excludedFolders = repository.loadExcludedFolders(),
+            excludedExtensions = repository.loadExcludedExtensions(),
+            hiddenItemKeys = repository.loadHiddenItemKeys(),
             searchBoxPrefix = repository.loadSearchBoxPrefix(),
             searchBoxPlaceholder = repository.loadSearchBoxPlaceholder(),
             showSearchBoxScopeBadge = repository.loadShowSearchBoxScopeBadge(),
@@ -254,6 +258,7 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
                 isYouTubeListenerEnabled = snap.isYouTubeListenerEnabled,
                 floccusBookmarks = snap.floccusBookmarks,
                 includeFloccusInUnified = snap.floccusUnifiedSearch,
+                hiddenItemKeys = snap.hiddenItemKeys,
             )
             _uiState.update { it.copy(paletteResults = computed) }
         }
@@ -684,9 +689,9 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
     }
 
     fun addExcludedFolder(pattern: String) {
-        val clean = pattern.trim()
+        val clean = pattern.trim().trimEnd('/')
         if (clean.isEmpty()) return
-        val updated = (_uiState.value.excludedFolders + clean).distinct()
+        val updated = (_uiState.value.excludedFolders + clean).distinctBy { it.lowercase() }
         repository.saveExcludedFolders(updated)
         _uiState.update { it.copy(excludedFolders = updated) }
     }
@@ -695,6 +700,53 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
         val updated = _uiState.value.excludedFolders.filterNot { it.equals(pattern, ignoreCase = true) }
         repository.saveExcludedFolders(updated)
         _uiState.update { it.copy(excludedFolders = updated) }
+    }
+
+    fun addExcludedExtension(rawExt: String) {
+        val parts = rawExt.split(',', ';', ' ')
+            .map { it.trim().lowercase().removePrefix(".") }
+            .filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return
+        val updated = (_uiState.value.excludedExtensions + parts).distinct()
+        repository.saveExcludedExtensions(updated)
+        _uiState.update { it.copy(excludedExtensions = updated) }
+    }
+
+    fun removeExcludedExtension(ext: String) {
+        val clean = ext.trim().lowercase().removePrefix(".")
+        val updated = _uiState.value.excludedExtensions.filterNot { it.equals(clean, ignoreCase = true) }
+        repository.saveExcludedExtensions(updated)
+        _uiState.update { it.copy(excludedExtensions = updated) }
+    }
+
+    fun hideItemKey(usageKey: String) {
+        val updated = repository.hideItemKey(usageKey)
+        _uiState.update { it.copy(hiddenItemKeys = updated) }
+        recomputePaletteAsync()
+    }
+
+    fun unhideItemKey(usageKey: String) {
+        val updated = repository.unhideItemKey(usageKey)
+        _uiState.update { it.copy(hiddenItemKeys = updated) }
+        recomputePaletteAsync()
+    }
+
+    fun clearHiddenItemKeys() {
+        repository.saveHiddenItemKeys(emptySet())
+        _uiState.update { it.copy(hiddenItemKeys = emptySet()) }
+        recomputePaletteAsync()
+    }
+
+    fun reloadExclusionsAndHiddenFromDisk() {
+        _uiState.update {
+            it.copy(
+                excludedFolders = repository.loadExcludedFolders(),
+                excludedExtensions = repository.loadExcludedExtensions(),
+                hiddenItemKeys = repository.loadHiddenItemKeys(),
+                universalAliases = repository.loadUniversalAliases(),
+            )
+        }
+        recomputePaletteAsync()
     }
 
     fun setSearchBoxPrefix(prefix: String) {
@@ -1125,6 +1177,8 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
                 history = repository.loadHistory(),
                 prefixConfig = repository.loadPrefixConfig(),
                 excludedFolders = repository.loadExcludedFolders(),
+                excludedExtensions = repository.loadExcludedExtensions(),
+                hiddenItemKeys = repository.loadHiddenItemKeys(),
                 usageCounts = repository.loadUsageCounts(),
                 universalAliases = repository.loadUniversalAliases(),
                 whatsAppCountryCode = repository.loadWhatsAppCountryCode(),
