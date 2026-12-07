@@ -499,7 +499,7 @@ fun describeActionTarget(item: PaletteItem?): Pair<String, String> = when (item)
     is PaletteItem.ContactAction -> item.contact.displayName to item.contact.phoneNumber
     is PaletteItem.DirectNumberAction -> item.rawPhone to "direct number"
     is PaletteItem.BookmarkAction -> item.bookmark.title to item.bookmark.target
-    is PaletteItem.FloccusBookmarkAction -> (item.bookmark?.title ?: item.setupTitle) to (item.bookmark?.domainHost ?: "floccus")
+    is PaletteItem.FloccusBookmarkAction -> (item.bookmark?.title ?: item.setupTitle) to (item.bookmark?.hostLower?.ifBlank { "floccus" } ?: "floccus")
     is PaletteItem.EngineAction -> item.engine.name to "|${item.engine.keyword}"
     is PaletteItem.YouTubeWatchAction -> (item.entry?.title ?: item.setupTitle) to (item.entry?.channel?.ifBlank { "youtube" } ?: "youtube")
     is PaletteItem.HistoryAction -> item.entry.rawInput to item.entry.resolvedUrl
@@ -931,13 +931,13 @@ fun buildOverlayActionsForItem(
                 actions += OverlayActionEntry(
                     id = "yt_resume",
                     glyph = PipeActionGlyph.PLAY_RESUME,
-                    title = if (entry.positionSeconds > 0L) "Resume Video" else "Watch Video",
-                    subtitle = entry.formattedProgress.ifBlank { entry.channel },
+                    title = if (entry.hasResumePosition) "Resume Video (${entry.formattedPosition})" else "Watch Video",
+                    subtitle = entry.subtitleSummary(),
                     keywords = "resume play open",
                     tone = OverlayActionTone.PRIMARY,
                     onInvoke = { onOpenYouTubeWatch(entry, true) },
                 )
-                if (entry.positionSeconds > 0L) {
+                if (entry.hasResumePosition) {
                     actions += OverlayActionEntry(
                         id = "yt_start",
                         glyph = PipeActionGlyph.PLAY_START,
@@ -1046,7 +1046,7 @@ fun buildOverlayActionsForItem(
                     id = "fl_open",
                     glyph = PipeActionGlyph.OPEN,
                     title = "Open ${fb.title}",
-                    subtitle = fb.domainHost,
+                    subtitle = fb.hostLower.ifBlank { fb.url },
                     keywords = "open url",
                     tone = OverlayActionTone.PRIMARY,
                     onInvoke = { onExecutePrimary(item) },
