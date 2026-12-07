@@ -44,6 +44,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.painter.BitmapPainter
@@ -130,6 +131,7 @@ fun CellImage(
     placeholderText: String = "..",
     placeholderColor: Color = LocalAscii.current.cyan,
     fitInside: Boolean = false,
+    colorFilter: ColorFilter? = null,
     modifier: Modifier = Modifier,
 ) {
     val c = LocalAscii.current
@@ -150,6 +152,7 @@ fun CellImage(
                     painter = painter,
                     contentDescription = contentDescription,
                     contentScale = if (fitInside) ContentScale.Fit else ContentScale.Crop,
+                    colorFilter = colorFilter,
                     modifier = if (fitInside) Modifier.fillMaxSize().padding(4.dp) else Modifier.fillMaxSize(),
                 )
             } else {
@@ -186,6 +189,7 @@ fun CellBitmapImage(
     placeholderText: String = "..",
     placeholderColor: Color = LocalAscii.current.cyan,
     fitInside: Boolean = false,
+    colorFilter: ColorFilter? = null,
     modifier: Modifier = Modifier,
 ) {
     val painter = remember(bitmap) { bitmap?.let { BitmapPainter(it) } }
@@ -199,6 +203,7 @@ fun CellBitmapImage(
         placeholderText = placeholderText,
         placeholderColor = placeholderColor,
         fitInside = fitInside,
+        colorFilter = colorFilter,
         modifier = modifier,
     )
 }

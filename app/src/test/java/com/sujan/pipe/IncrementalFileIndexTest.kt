@@ -10,12 +10,18 @@ import com.sujan.pipe.model.BackupAppSettings
 import com.sujan.pipe.model.BookmarkKind
 import com.sujan.pipe.model.ContactItem
 import com.sujan.pipe.model.DefaultEngines
+import com.sujan.pipe.model.DefaultSystemShortcuts
 import com.sujan.pipe.model.FullBackupBundle
 import com.sujan.pipe.model.InstalledAppItem
 import com.sujan.pipe.model.LocalFileItem
 import com.sujan.pipe.model.PipeBookmark
+import com.sujan.pipe.model.PrefixConfig
 import com.sujan.pipe.model.SystemSettingShortcut
+import com.sujan.pipe.domain.PromptIntentMode
+import com.sujan.pipe.ui.PipeActionGlyph
+import com.sujan.pipe.ui.compactScopeLabel
 import com.sujan.pipe.ui.extractFileExtensionForExclude
+import com.sujan.pipe.ui.glyphForSystemSetting
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -257,6 +263,7 @@ class IncrementalFileIndexTest {
             appSettings = BackupAppSettings(
                 excludedExtensions = listOf("dat", "tmp", "sabp.dat"),
                 hiddenItemKeys = listOf("file:/storage/emulated/0/Download/junk.dat", "app:com.example.bloat"),
+                monochromeAppIcons = true,
             ),
         )
         val json = BackupSerializer.exportFullBackupToJson(original)
@@ -267,6 +274,7 @@ class IncrementalFileIndexTest {
             listOf("file:/storage/emulated/0/Download/junk.dat", "app:com.example.bloat"),
             restored.appSettings?.hiddenItemKeys,
         )
+        assertEquals(true, restored.appSettings?.monochromeAppIcons)
     }
 
     @Test
@@ -340,5 +348,26 @@ class IncrementalFileIndexTest {
         assertEquals("PrivateDns", SystemActionsManager.shortActivityName("com.android.settings.network.PrivateDnsSettingsActivity"))
         assertTrue(SystemActionsManager.shouldSkipDiscoveredActivity("com.android.settings.SubSettings", "Settings"))
         assertFalse(SystemActionsManager.shouldSkipDiscoveredActivity("com.android.settings.display.DarkModeActivity", "Dark mode"))
+    }
+
+    @Test
+    fun `glyphForSystemSetting maps categories to distinct terminal icons and compactScopeLabel stays short`() {
+        val byId = DefaultSystemShortcuts.LIST.associateBy { it.id }
+        assertEquals(PipeActionGlyph.SYS_ADB, glyphForSystemSetting(byId.getValue("sys_wadb")))
+        assertEquals(PipeActionGlyph.SYS_WIFI, glyphForSystemSetting(byId.getValue("sys_dns")))
+        assertEquals(PipeActionGlyph.SYS_BLUETOOTH, glyphForSystemSetting(byId.getValue("sys_bt")))
+        assertEquals(PipeActionGlyph.SYS_BATTERY, glyphForSystemSetting(byId.getValue("sys_bat")))
+        assertEquals(PipeActionGlyph.SYS_DISPLAY, glyphForSystemSetting(byId.getValue("sys_dark")))
+        assertEquals(PipeActionGlyph.SYS_SOUND, glyphForSystemSetting(byId.getValue("sys_snd")))
+        assertEquals(PipeActionGlyph.SYS_STORAGE, glyphForSystemSetting(byId.getValue("sys_store")))
+        assertEquals(PipeActionGlyph.SYS_SECURITY, glyphForSystemSetting(byId.getValue("sys_sec")))
+        assertEquals(PipeActionGlyph.SYS_NOTIF, glyphForSystemSetting(byId.getValue("sys_notif")))
+        assertEquals(PipeActionGlyph.SEARCH_PIPE, glyphForSystemSetting(byId.getValue("pipe_set_overlay")))
+
+        val p = PrefixConfig()
+        assertEquals("all", compactScopeLabel(PromptIntentMode.ALL, p))
+        assertEquals("f", compactScopeLabel(PromptIntentMode.FILES_ONLY, p))
+        assertEquals("set", compactScopeLabel(PromptIntentMode.SYSTEM_SETTINGS_ONLY, p))
+        assertEquals("yth", compactScopeLabel(PromptIntentMode.YOUTUBE_HISTORY_ONLY, p))
     }
 }

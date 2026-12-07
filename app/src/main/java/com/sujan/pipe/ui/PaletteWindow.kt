@@ -195,6 +195,7 @@ fun AsciiRaycastPaletteWindow(
     promptPrefix: String = "> ",
     placeholderText: String = "pipe for???",
     showScopeBadge: Boolean = true,
+    monochromeAppIcons: Boolean = false,
     inlineQuickAdd: com.sujan.pipe.domain.PaletteItem.QuickAddAction? = null,
     onDismissInlineQuickAdd: () -> Unit = {},
     onQuickSaveContact: (String, String) -> Unit = { _, _ -> },
@@ -461,6 +462,7 @@ fun AsciiRaycastPaletteWindow(
                             isTop = isTop,
                             prefixes = prefixes,
                             customAlias = itemCustomAlias,
+                            monochromeAppIcons = monochromeAppIcons,
                             highlightQuery = if (parsedCommand.mode == PromptIntentMode.FILES_ONLY) {
                                 val fq = parsedCommand.filterQuery.trim()
                                 when {

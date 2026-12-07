@@ -254,6 +254,7 @@ internal fun PipeSettingsScreen(
     onBack: () -> Unit,
     onThemeModeChange: (ThemeMode) -> Unit,
     onPaletteChoiceChange: (PaletteChoice) -> Unit,
+    onMonochromeAppIconsChange: (Boolean) -> Unit = {},
     onHistoryEnabledChange: (Boolean) -> Unit,
     onExternalTextModeChange: (ExternalTextMode) -> Unit,
     onResetDefaults: () -> Unit,
@@ -1135,6 +1136,17 @@ internal fun PipeSettingsScreen(
                             ),
                             onSelect = onPaletteChoiceChange,
                         )
+                        Spacer(Modifier.height(6.dp))
+                        AsciiToggleRow(
+                            label = "monochrome terminal tint on app icons",
+                            checked = state.monochromeAppIcons,
+                            onCheckedChange = onMonochromeAppIconsChange,
+                        )
+                        AsciiText(
+                            text = "desaturates launcher icons inside the 4x2 terminal frame so they blend with your palette",
+                            style = AsciiType.small,
+                            color = c.dim,
+                        )
                     }
                 }
 
@@ -1591,19 +1603,64 @@ internal fun PipeSettingsScreen(
 
         // Thumb-zone bottom Settings tabs with FULL NAMES (2 rows)
         Column(modifier = Modifier.fillMaxWidth().background(c.bg)) {
-            AsciiCommandBar(
-                items = listOf(
-                    Triple("overlay", activeSection == SettingsSection.OVERLAY) { onSelectSettingsSection(SettingsSection.OVERLAY) },
-                    Triple("index", activeSection == SettingsSection.INDEX) { onSelectSettingsSection(SettingsSection.INDEX) },
-                    Triple("theme", activeSection == SettingsSection.THEME) { onSelectSettingsSection(SettingsSection.THEME) },
-                )
+            val tabRow1 = listOf(
+                Triple("overlay", PipeActionGlyph.OPEN_APP, SettingsSection.OVERLAY),
+                Triple("index", PipeActionGlyph.SYS_STORAGE, SettingsSection.INDEX),
+                Triple("theme", PipeActionGlyph.SYS_DISPLAY, SettingsSection.THEME),
             )
-            AsciiCommandBar(
-                items = listOf(
-                    Triple("routing", activeSection == SettingsSection.ROUTING) { onSelectSettingsSection(SettingsSection.ROUTING) },
-                    Triple("backup", activeSection == SettingsSection.BACKUP) { onSelectSettingsSection(SettingsSection.BACKUP) },
-                )
+            val tabRow2 = listOf(
+                Triple("routing", PipeActionGlyph.SEARCH_PIPE, SettingsSection.ROUTING),
+                Triple("backup", PipeActionGlyph.COPY, SettingsSection.BACKUP),
             )
+            listOf(tabRow1, tabRow2).forEach { tabRow ->
+                AsciiRule(glyph = "-", color = c.dim)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 46.dp)
+                        .background(c.bg)
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    tabRow.forEach { (lbl, glyph, sec) ->
+                        val active = activeSection == sec
+                        val src = remember { MutableInteractionSource() }
+                        val pressed by src.collectIsPressedAsState()
+                        val highlighted = active || pressed
+                        val ink = if (active) c.accent else if (pressed) c.cyan else c.dim
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 46.dp)
+                                .background(if (highlighted) c.surface else Color.Transparent)
+                                .clickable(
+                                    interactionSource = src,
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClick = { onSelectSettingsSection(sec) },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                PipeActionIcon(
+                                    glyph = glyph,
+                                    tint = ink,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                AsciiText(
+                                    text = lbl,
+                                    style = if (active) AsciiType.title else AsciiType.body,
+                                    color = ink,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

@@ -50,6 +50,9 @@ object DeviceIntegrationManager {
     // --- Apps, Shortcuts & Browsers ---
     fun peekMemoryInstalledApps(): List<InstalledAppItem> = AppLauncherManager.peekMemoryInstalledApps()
     fun peekMemoryAppShortcuts(): List<AppShortcutItem> = AppLauncherManager.peekMemoryAppShortcuts()
+    fun peekMemoryAppIcon(packageName: String): android.graphics.Bitmap? = AppLauncherManager.peekMemoryAppIcon(packageName)
+    fun loadAppIconBitmap(context: Context, packageName: String, sizePx: Int = 96): android.graphics.Bitmap? =
+        AppLauncherManager.loadAppIconBitmap(context, packageName, sizePx)
     fun loadInstalledApps(context: Context): List<InstalledAppItem> = AppLauncherManager.loadInstalledApps(context)
     fun loadAppShortcuts(context: Context): List<AppShortcutItem> = AppLauncherManager.loadAppShortcuts(context)
     fun launchAppShortcut(context: Context, item: AppShortcutItem): Boolean = AppLauncherManager.launchAppShortcut(context, item)

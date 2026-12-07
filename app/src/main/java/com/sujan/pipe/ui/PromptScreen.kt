@@ -320,6 +320,7 @@ internal fun PipePromptScreen(
             promptPrefix = state.searchBoxPrefix,
             placeholderText = state.searchBoxPlaceholder,
             showScopeBadge = state.showSearchBoxScopeBadge,
+            monochromeAppIcons = state.monochromeAppIcons,
             focusRequester = focusRequester,
             inlineQuickAdd = inlineQuickAdd,
             onDismissInlineQuickAdd = { inlineQuickAdd = null },
@@ -368,25 +369,41 @@ internal fun PipePromptScreen(
             onAppInfoInstalledApp = onAppInfoInstalledApp,
             onUninstallInstalledApp = onUninstallInstalledApp,
             headerRightActions = {
-                AsciiButton("=", {
-                    if (isCalcMode) exitCalcMode() else enterCalcMode("")
-                }, primary = isCalcMode, spokenLabel = "t9 calculator")
-                AsciiButton("+", {
-                    if (inlineQuickAdd != null) {
-                        inlineQuickAdd = null
-                    } else {
-                        val raw = state.searchInput.text.trim().removePrefix("+").removePrefix("add").trim()
-                        inlineQuickAdd = com.sujan.pipe.domain.PaletteItem.QuickAddAction(
-                            kind = QuickAddKind.BOOKMARK,
-                            title = "Quick Add",
-                            subtitle = "",
-                            isReadyToCommit = false,
-                            arg1 = raw,
-                        )
-                    }
-                }, primary = inlineQuickAdd != null, spokenLabel = "quick add")
-                AsciiButton("lib", { onNavigate(PipeView.BOOKMARKS) }, spokenLabel = "open library")
-                AsciiButton("set", { onNavigate(PipeView.SETTINGS) }, spokenLabel = "open settings")
+                AsciiBracketIconButton(
+                    glyph = PipeActionGlyph.CALCULATOR,
+                    onClick = { if (isCalcMode) exitCalcMode() else enterCalcMode("") },
+                    spokenLabel = "t9 calculator",
+                    primary = isCalcMode,
+                )
+                AsciiBracketIconButton(
+                    glyph = PipeActionGlyph.QUICK_ADD,
+                    onClick = {
+                        if (inlineQuickAdd != null) {
+                            inlineQuickAdd = null
+                        } else {
+                            val raw = state.searchInput.text.trim().removePrefix("+").removePrefix("add").trim()
+                            inlineQuickAdd = com.sujan.pipe.domain.PaletteItem.QuickAddAction(
+                                kind = QuickAddKind.BOOKMARK,
+                                title = "Quick Add",
+                                subtitle = "",
+                                isReadyToCommit = false,
+                                arg1 = raw,
+                            )
+                        }
+                    },
+                    spokenLabel = "quick add",
+                    primary = inlineQuickAdd != null,
+                )
+                AsciiBracketIconButton(
+                    glyph = PipeActionGlyph.BOOKMARK,
+                    onClick = { onNavigate(PipeView.BOOKMARKS) },
+                    spokenLabel = "open library",
+                )
+                AsciiBracketIconButton(
+                    glyph = PipeActionGlyph.SETTINGS,
+                    onClick = { onNavigate(PipeView.SETTINGS) },
+                    spokenLabel = "open settings",
+                )
             },
             onAliasPillClick = { alias ->
                 onAliasPillClick(alias)

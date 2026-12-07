@@ -58,6 +58,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -103,6 +106,7 @@ import com.sujan.pipe.model.SystemSettingShortcut
 import com.sujan.pipe.model.UniversalAlias
 import com.sujan.pipe.model.WhatsAppFlavor
 import com.sujan.pipe.model.YouTubeWatchEntry
+import com.sujan.pipe.ui.AsciiAppIconBadge
 import com.sujan.pipe.ui.AsciiBracketIconButton
 import com.sujan.pipe.ui.AsciiCategoryIconBadge
 import com.sujan.pipe.ui.AsciiContactAvatar
@@ -114,6 +118,7 @@ import com.sujan.pipe.ui.AsciiThumbnailBadge
 import com.sujan.pipe.ui.AsciiYouTubeThumbBadge
 import com.sujan.pipe.ui.PipeActionGlyph
 import com.sujan.pipe.ui.QuickAddInlineCard
+import com.sujan.pipe.ui.glyphForSystemSetting
 import com.sujan.pipe.ui.ascii.AsciiButton
 import com.sujan.pipe.ui.ascii.AsciiText
 import com.sujan.pipe.ui.ascii.AsciiTextField
@@ -135,6 +140,7 @@ internal fun SleekOverlayRow(
     highlightQuery: String,
     prefixes: PrefixConfig,
     customAlias: String? = null,
+    monochromeAppIcons: Boolean = false,
     expandedFolderPath: String?,
     expandedFolderChildren: List<LocalFileItem>,
     onExecute: () -> Unit,
@@ -177,7 +183,21 @@ internal fun SleekOverlayRow(
         pressed || isTop -> highlightBg
         else -> Color.Transparent
     }
-    val ptr = if (isTop) ">" else " "
+    val activeAccentBarColor = c.accent
+    val rowSurfaceMod = Modifier
+        .fillMaxWidth()
+        .heightIn(min = 42.dp)
+        .clip(rowShape)
+        .background(rowBg, rowShape)
+        .drawBehind {
+            if (isTop) {
+                drawRect(
+                    color = activeAccentBarColor,
+                    topLeft = Offset.Zero,
+                    size = Size(2.5.dp.toPx(), size.height),
+                )
+            }
+        }
     val aliasSuffix = if (!customAlias.isNullOrBlank()) " (@$customAlias)" else ""
     val rowClickMod = Modifier.combinedClickable(
         interactionSource = src,
@@ -229,16 +249,11 @@ internal fun SleekOverlayRow(
     when (item) {
         is PaletteItem.DirectUrlAction -> {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 42.dp)
-                    .clip(rowShape)
-                    .background(rowBg, rowShape)
+                modifier = rowSurfaceMod
                     .then(rowClickMod)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
                 AsciiFaviconBadge(url = item.targetUrl, fallbackText = item.displayHost.removePrefix("www."), fallbackColor = c.green)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText("Open ${item.displayHost}$aliasSuffix", style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
@@ -255,18 +270,14 @@ internal fun SleekOverlayRow(
                 buildFzfHighlightedText(dispTitle, highlightQuery, c.fg, c.yellow)
             }
             val badgeCol = if (sc.internalPipeSection != null) c.accent else c.accent2
+            val settingGlyph = remember(sc.id) { glyphForSystemSetting(sc) }
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 42.dp)
-                    .clip(rowShape)
-                    .background(rowBg, rowShape)
+                modifier = rowSurfaceMod
                     .then(rowClickMod)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
-                AsciiCategoryIconBadge(glyph = PipeActionGlyph.SETTINGS, tint = badgeCol)
+                AsciiCategoryIconBadge(glyph = settingGlyph, tint = badgeCol)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
                     AsciiText(sc.subtitle, style = AsciiType.small, color = c.dim, maxLines = 1)
@@ -286,17 +297,17 @@ internal fun SleekOverlayRow(
                 else -> c.accent
             }
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 42.dp)
-                    .clip(rowShape)
-                    .background(rowBg, rowShape)
+                modifier = rowSurfaceMod
                     .then(rowClickMod)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
-                AsciiCategoryIconBadge(glyph = PipeActionGlyph.SHORTCUT, tint = badgeCol)
+                AsciiAppIconBadge(
+                    packageName = sc.packageName,
+                    fallbackText = sc.appLabel,
+                    fallbackTint = badgeCol,
+                    monochromeTint = monochromeAppIcons,
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
                     AsciiText(sc.longLabel, style = AsciiType.small, color = c.dim, maxLines = 1)
@@ -315,16 +326,11 @@ internal fun SleekOverlayRow(
                 DirectNumberPrimaryMode.CALL -> PipeActionGlyph.CALL
             }
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 42.dp)
-                    .clip(rowShape)
-                    .background(rowBg, rowShape)
+                modifier = rowSurfaceMod
                     .then(rowClickMod)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
                 AsciiCategoryIconBadge(glyph = glyph, tint = c.good)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(titleText, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
@@ -336,16 +342,11 @@ internal fun SleekOverlayRow(
 
         is PaletteItem.TimerAlarmAction -> {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 42.dp)
-                    .clip(rowShape)
-                    .background(rowBg, rowShape)
+                modifier = rowSurfaceMod
                     .then(rowClickMod)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
                 AsciiCategoryIconBadge(glyph = PipeActionGlyph.CLOCK, tint = c.warn)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(item.title, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
@@ -371,16 +372,11 @@ internal fun SleekOverlayRow(
                 buildFzfHighlightedText(titleText, highlightQuery, c.fg, c.yellow)
             }
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 42.dp)
-                    .clip(rowShape)
-                    .background(rowBg, rowShape)
+                modifier = rowSurfaceMod
                     .then(rowClickMod)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
                 AsciiCategoryIconBadge(glyph = PipeActionGlyph.DICTIONARY, tint = c.accent3)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
@@ -392,16 +388,11 @@ internal fun SleekOverlayRow(
 
         is PaletteItem.ClipboardAction -> {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 42.dp)
-                    .clip(rowShape)
-                    .background(rowBg, rowShape)
+                modifier = rowSurfaceMod
                     .then(rowClickMod)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
                 AsciiCategoryIconBadge(glyph = PipeActionGlyph.CLIPBOARD, tint = c.cyan)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(item.title, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
@@ -421,16 +412,11 @@ internal fun SleekOverlayRow(
                 buildFzfHighlightedText(contact.phoneNumber, highlightQuery, c.dim, c.cyan)
             }
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 42.dp)
-                    .clip(rowShape)
-                    .background(rowBg, rowShape)
+                modifier = rowSurfaceMod
                     .then(rowClickMod)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr ", style = AsciiType.small, color = c.good)
                 AsciiContactAvatar(contact = contact)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
@@ -453,20 +439,11 @@ internal fun SleekOverlayRow(
             }
             Column(Modifier.fillMaxWidth()) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 42.dp)
-                        .clip(rowShape)
-                        .background(rowBg, rowShape)
+                    modifier = rowSurfaceMod
                         .then(rowClickMod)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AsciiText(
-                        text = "$ptr ",
-                        style = AsciiType.small,
-                        color = if (isTop) c.purple else c.dim,
-                    )
                     AsciiFileTypeBadge(
                         name = f.name,
                         isDirectory = f.isDirectory,
@@ -494,7 +471,7 @@ internal fun SleekOverlayRow(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 24.dp, top = 2.dp, bottom = 4.dp),
+                            .padding(start = 20.dp, top = 2.dp, bottom = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         if (expandedFolderChildren.isEmpty()) {
@@ -548,16 +525,11 @@ internal fun SleekOverlayRow(
                 "${com.sujan.pipe.domain.PipeCalculator.prettifyExpression(item.expression)} \u00B7 tap to open T9 pad"
             }
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 42.dp)
-                    .clip(rowShape)
-                    .background(rowBg, rowShape)
+                modifier = rowSurfaceMod
                     .then(rowClickMod)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
                 AsciiCategoryIconBadge(glyph = PipeActionGlyph.CALCULATOR, tint = c.accent)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(titleText, style = AsciiType.title, color = if (item.isValid) c.good else c.fg, maxLines = 1)
@@ -578,16 +550,11 @@ internal fun SleekOverlayRow(
                 buildFzfHighlightedText(subText, highlightQuery, c.dim, c.cyan)
             }
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 42.dp)
-                    .clip(rowShape)
-                    .background(rowBg, rowShape)
+                modifier = rowSurfaceMod
                     .then(rowClickMod)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
                 if (fb != null) {
                     AsciiFaviconBadge(url = fb.url, fallbackText = prefixes.floccusClean, fallbackColor = c.accent3)
                 } else {
@@ -611,16 +578,11 @@ internal fun SleekOverlayRow(
             }
             Column(Modifier.fillMaxWidth()) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 42.dp)
-                        .clip(rowShape)
-                        .background(rowBg, rowShape)
+                    modifier = rowSurfaceMod
                         .then(rowClickMod)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
                     if (bm.kind == BookmarkKind.LINK) {
                         AsciiFaviconBadge(url = bm.target, fallbackText = bm.alias.ifBlank { bm.title }, fallbackColor = c.cyan)
                     } else {
@@ -647,7 +609,7 @@ internal fun SleekOverlayRow(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 24.dp, top = 2.dp, bottom = 4.dp),
+                            .padding(start = 20.dp, top = 2.dp, bottom = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         expandedFolderChildren.take(8).forEach { child ->
@@ -685,17 +647,17 @@ internal fun SleekOverlayRow(
                 buildFzfHighlightedText(dispLabel, highlightQuery, c.fg, c.yellow)
             }
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 42.dp)
-                    .clip(rowShape)
-                    .background(rowBg, rowShape)
+                modifier = rowSurfaceMod
                     .then(rowClickMod)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
-                AsciiCategoryIconBadge(glyph = PipeActionGlyph.APP, tint = c.accent)
+                AsciiAppIconBadge(
+                    packageName = app.packageName,
+                    fallbackText = app.label,
+                    fallbackTint = c.accent,
+                    monochromeTint = monochromeAppIcons,
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
                     AsciiText(app.packageName, style = AsciiType.small, color = c.dim, maxLines = 1)
@@ -711,16 +673,11 @@ internal fun SleekOverlayRow(
                 buildFzfHighlightedText(desc, highlightQuery, c.fg, c.yellow)
             }
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 42.dp)
-                    .clip(rowShape)
-                    .background(rowBg, rowShape)
+                modifier = rowSurfaceMod
                     .then(rowClickMod)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
                 AsciiFaviconBadge(url = eng.homeUrl, fallbackText = eng.keyword, fallbackColor = c.forRole(eng.colorRole))
                 AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1, modifier = Modifier.weight(1f))
                 rowActionsBtn()
@@ -734,16 +691,11 @@ internal fun SleekOverlayRow(
                 QuickAddKind.PIPE -> c.accent
             }
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 42.dp)
-                    .clip(rowShape)
-                    .background(rowBg, rowShape)
+                modifier = rowSurfaceMod
                     .then(rowClickMod)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
                 AsciiCategoryIconBadge(glyph = PipeActionGlyph.QUICK_ADD, tint = badgeCol)
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(item.title, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
@@ -755,16 +707,11 @@ internal fun SleekOverlayRow(
 
         is PaletteItem.QuickRemoveAction -> {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 42.dp)
-                    .clip(rowShape)
-                    .background(rowBg, rowShape)
+                modifier = rowSurfaceMod
                     .then(rowClickMod)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
                 AsciiCategoryIconBadge(glyph = PipeActionGlyph.REMOVE, tint = c.error)
                 AsciiText(item.displayTitle, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1, modifier = Modifier.weight(1f))
                 rowActionsBtn()
@@ -778,16 +725,11 @@ internal fun SleekOverlayRow(
                 buildFzfHighlightedText(rawDesc, highlightQuery, c.fg, c.yellow)
             }
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 42.dp)
-                    .clip(rowShape)
-                    .background(rowBg, rowShape)
+                modifier = rowSurfaceMod
                     .then(rowClickMod)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
                 AsciiCategoryIconBadge(glyph = PipeActionGlyph.HISTORY, tint = c.purple)
                 AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1, modifier = Modifier.weight(1f))
                 rowActionsBtn()
@@ -805,16 +747,11 @@ internal fun SleekOverlayRow(
                 buildFzfHighlightedText(subText, highlightQuery, c.dim, c.cyan)
             }
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 42.dp)
-                    .clip(rowShape)
-                    .background(rowBg, rowShape)
+                modifier = rowSurfaceMod
                     .then(rowClickMod)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                AsciiText("$ptr ", style = AsciiType.small, color = if (isTop) c.purple else c.dim)
                 AsciiYouTubeThumbBadge(thumbnailPath = w?.thumbnailPath.orEmpty())
                 Column(modifier = Modifier.weight(1f)) {
                     AsciiText(titleAnn, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)

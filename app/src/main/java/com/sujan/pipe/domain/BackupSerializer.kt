@@ -175,6 +175,7 @@ object BackupSerializer {
             val hiddenArr = JSONArray()
             s.hiddenItemKeys.forEach { hiddenArr.put(it) }
             sObj.put("hiddenItemKeys", hiddenArr)
+            s.monochromeAppIcons?.let { sObj.put("monochromeAppIcons", it) }
             root.put("appSettings", sObj)
         }
 
@@ -442,6 +443,7 @@ object BackupSerializer {
                 dictionarySourcePath = optStr("dictionarySourcePath"),
                 excludedExtensions = parsedExcludedExts,
                 hiddenItemKeys = parsedHiddenKeys,
+                monochromeAppIcons = optBool("monochromeAppIcons"),
             )
         } else null
 

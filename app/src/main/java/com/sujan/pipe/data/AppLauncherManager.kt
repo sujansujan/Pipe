@@ -4,8 +4,12 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Build
+import android.util.LruCache
 import com.sujan.pipe.model.AppShortcutItem
 import com.sujan.pipe.model.InstalledAppItem
 
@@ -19,6 +23,34 @@ object AppLauncherManager {
 
     @Volatile
     private var memoryShortcutsIndex: List<com.sujan.pipe.model.AppShortcutItem>? = null
+
+    private val appIconCache = LruCache<String, Bitmap>(120)
+
+    fun peekMemoryAppIcon(packageName: String): Bitmap? = appIconCache.get(packageName)
+
+    /**
+     * Loads and caches an installed app's launcher icon as a crisp square [Bitmap] for terminal cell frames.
+     */
+    fun loadAppIconBitmap(context: Context, packageName: String, sizePx: Int = 96): Bitmap? {
+        if (packageName.isBlank()) return null
+        appIconCache.get(packageName)?.let { return it }
+        return runCatching {
+            val drawable = context.packageManager.getApplicationIcon(packageName)
+            val bmp = if (drawable is BitmapDrawable && drawable.bitmap != null &&
+                drawable.bitmap.width <= sizePx * 2 && drawable.bitmap.height <= sizePx * 2
+            ) {
+                drawable.bitmap
+            } else {
+                val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(out)
+                drawable.setBounds(0, 0, sizePx, sizePx)
+                drawable.draw(canvas)
+                out
+            }
+            appIconCache.put(packageName, bmp)
+            bmp
+        }.getOrNull()
+    }
 
     fun peekMemoryInstalledApps(): List<com.sujan.pipe.model.InstalledAppItem> = memoryAppsIndex ?: emptyList()
 

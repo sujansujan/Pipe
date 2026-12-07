@@ -40,12 +40,17 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -54,17 +59,26 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.sujan.pipe.domain.PaletteItem
+import com.sujan.pipe.domain.PromptIntentMode
 import com.sujan.pipe.model.BookmarkKind
 import com.sujan.pipe.model.ContactItem
 import com.sujan.pipe.model.LocalFileItem
 import com.sujan.pipe.model.PipeBookmark
+import com.sujan.pipe.model.PrefixConfig
 import com.sujan.pipe.model.SearchEngine
 import com.sujan.pipe.model.SearchHistoryEntry
+import com.sujan.pipe.model.SystemSettingShortcut
 import com.sujan.pipe.model.YouTubeWatchEntry
 import com.sujan.pipe.ui.ascii.AsciiButton
 import com.sujan.pipe.ui.ascii.AsciiText
 import com.sujan.pipe.ui.ascii.AsciiType
+import com.sujan.pipe.ui.ascii.CellBitmapImage
 import com.sujan.pipe.ui.ascii.LocalAscii
+import com.sujan.pipe.ui.ascii.LocalGridMetrics
+import com.sujan.pipe.ui.ascii.UNIFIED_THUMB_COLS
+import com.sujan.pipe.ui.ascii.UNIFIED_THUMB_ROWS
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -108,6 +122,15 @@ enum class PipeActionGlyph {
     FLOCCUS,
     REMOVE,
     CLEAR,
+    SYS_ADB,
+    SYS_WIFI,
+    SYS_BLUETOOTH,
+    SYS_BATTERY,
+    SYS_DISPLAY,
+    SYS_SOUND,
+    SYS_STORAGE,
+    SYS_SECURITY,
+    SYS_NOTIF,
 }
 
 enum class OverlayActionTone {
@@ -648,8 +671,204 @@ fun PipeActionIcon(
                 drawLine(tint, Offset(w * 0.26f, h * 0.26f), Offset(w * 0.74f, h * 0.74f), sw, StrokeCap.Round)
                 drawLine(tint, Offset(w * 0.74f, h * 0.26f), Offset(w * 0.26f, h * 0.74f), sw, StrokeCap.Round)
             }
+
+            PipeActionGlyph.SYS_ADB -> {
+                // Terminal prompt `>_` (Developer Options / Wireless & USB ADB)
+                val chevron = Path().apply {
+                    moveTo(w * 0.16f, h * 0.28f)
+                    lineTo(w * 0.46f, h * 0.50f)
+                    lineTo(w * 0.16f, h * 0.72f)
+                }
+                drawPath(chevron, tint, style = stroke)
+                drawLine(tint, Offset(w * 0.54f, h * 0.72f), Offset(w * 0.86f, h * 0.72f), sw, StrokeCap.Round)
+            }
+
+            PipeActionGlyph.SYS_WIFI -> {
+                // Concentric signal arcs + anchor dot (Wi-Fi / Hotspot / DNS / VPN / NFC)
+                drawArc(tint, -140f, 100f, false, Offset(w * 0.12f, h * 0.20f), Size(w * 0.76f, h * 0.76f), style = stroke)
+                drawArc(tint, -135f, 90f, false, Offset(w * 0.26f, h * 0.36f), Size(w * 0.48f, h * 0.48f), style = stroke)
+                drawCircle(tint, radius = sw * 0.9f, center = Offset(w * 0.50f, h * 0.76f))
+            }
+
+            PipeActionGlyph.SYS_BLUETOOTH -> {
+                // Crisp geometric Bluetooth rune
+                val bt = Path().apply {
+                    moveTo(w * 0.28f, h * 0.32f)
+                    lineTo(w * 0.72f, h * 0.68f)
+                    lineTo(w * 0.50f, h * 0.86f)
+                    lineTo(w * 0.50f, h * 0.14f)
+                    lineTo(w * 0.72f, h * 0.32f)
+                    lineTo(w * 0.28f, h * 0.68f)
+                }
+                drawPath(bt, tint, style = stroke)
+            }
+
+            PipeActionGlyph.SYS_BATTERY -> {
+                // Horizontal battery cell with terminal nub & charge bar
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.12f, h * 0.28f),
+                    size = Size(w * 0.68f, h * 0.44f),
+                    cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
+                    style = stroke,
+                )
+                drawLine(tint, Offset(w * 0.86f, h * 0.40f), Offset(w * 0.86f, h * 0.60f), sw * 1.25f, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.26f, h * 0.42f), Offset(w * 0.26f, h * 0.58f), sw * 1.1f, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.42f, h * 0.42f), Offset(w * 0.42f, h * 0.58f), sw * 1.1f, StrokeCap.Round)
+            }
+
+            PipeActionGlyph.SYS_DISPLAY -> {
+                // Half-shaded contrast circle (Display / Dark Mode / Brightness)
+                drawCircle(tint, radius = w * 0.36f, center = Offset(w * 0.50f, h * 0.50f), style = stroke)
+                drawLine(tint, Offset(w * 0.50f, h * 0.16f), Offset(w * 0.50f, h * 0.84f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.50f, h * 0.36f), Offset(w * 0.74f, h * 0.36f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.50f, h * 0.50f), Offset(w * 0.80f, h * 0.50f), sw, StrokeCap.Round)
+                drawLine(tint, Offset(w * 0.50f, h * 0.64f), Offset(w * 0.74f, h * 0.64f), sw, StrokeCap.Round)
+            }
+
+            PipeActionGlyph.SYS_SOUND -> {
+                // Speaker cone + sound wave arc (Sound / Volume / DND)
+                val cone = Path().apply {
+                    moveTo(w * 0.16f, h * 0.40f)
+                    lineTo(w * 0.32f, h * 0.40f)
+                    lineTo(w * 0.54f, h * 0.22f)
+                    lineTo(w * 0.54f, h * 0.78f)
+                    lineTo(w * 0.32f, h * 0.60f)
+                    lineTo(w * 0.16f, h * 0.60f)
+                    close()
+                }
+                drawPath(cone, tint, style = stroke)
+                drawArc(tint, -45f, 90f, false, Offset(w * 0.54f, h * 0.32f), Size(w * 0.22f, h * 0.36f), style = stroke)
+                drawArc(tint, -50f, 100f, false, Offset(w * 0.58f, h * 0.22f), Size(w * 0.30f, h * 0.56f), style = stroke)
+            }
+
+            PipeActionGlyph.SYS_STORAGE -> {
+                // Drive / disk enclosure with activity LED
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.14f, h * 0.22f),
+                    size = Size(w * 0.72f, h * 0.56f),
+                    cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
+                    style = stroke,
+                )
+                drawLine(tint, Offset(w * 0.16f, h * 0.56f), Offset(w * 0.84f, h * 0.56f), sw, StrokeCap.Round)
+                drawCircle(tint, radius = sw * 0.75f, center = Offset(w * 0.68f, h * 0.67f))
+            }
+
+            PipeActionGlyph.SYS_SECURITY -> {
+                // Padlock (Security / Privacy / Permissions)
+                drawRoundRect(
+                    color = tint,
+                    topLeft = Offset(w * 0.22f, h * 0.46f),
+                    size = Size(w * 0.56f, h * 0.40f),
+                    cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
+                    style = stroke,
+                )
+                drawArc(tint, 180f, 180f, false, Offset(w * 0.32f, h * 0.16f), Size(w * 0.36f, h * 0.44f), style = stroke)
+                drawCircle(tint, radius = sw * 0.75f, center = Offset(w * 0.50f, h * 0.66f))
+            }
+
+            PipeActionGlyph.SYS_NOTIF -> {
+                // Notification bell
+                val bell = Path().apply {
+                    moveTo(w * 0.24f, h * 0.68f)
+                    lineTo(w * 0.28f, h * 0.42f)
+                    quadraticBezierTo(w * 0.30f, h * 0.18f, w * 0.50f, h * 0.18f)
+                    quadraticBezierTo(w * 0.70f, h * 0.18f, w * 0.72f, h * 0.42f)
+                    lineTo(w * 0.76f, h * 0.68f)
+                    close()
+                }
+                drawPath(bell, tint, style = stroke)
+                drawLine(tint, Offset(w * 0.18f, h * 0.68f), Offset(w * 0.82f, h * 0.68f), sw, StrokeCap.Round)
+                drawArc(tint, 0f, 180f, false, Offset(w * 0.41f, h * 0.70f), Size(w * 0.18f, h * 0.14f), style = stroke)
+            }
         }
     }
+}
+
+/**
+ * Pure mapping from any [SystemSettingShortcut] (curated or dynamically discovered) to a crisp
+ * category-specific terminal glyph so `set ` scans at a glance.
+ */
+fun glyphForSystemSetting(shortcut: SystemSettingShortcut): PipeActionGlyph {
+    if (shortcut.internalPipeSection != null) return PipeActionGlyph.SEARCH_PIPE
+    val text = "${shortcut.id} ${shortcut.aliasLower} ${shortcut.titleLower} ${shortcut.keywordsLower}"
+    return when {
+        text.contains("adb") || text.contains("debug") || text.contains("developer") -> PipeActionGlyph.SYS_ADB
+        text.contains("bluetooth") || text.contains("headset") || shortcut.aliasLower == "bt" -> PipeActionGlyph.SYS_BLUETOOTH
+        text.contains("wifi") || text.contains("hotspot") || text.contains("tether") ||
+            text.contains("dns") || text.contains("vpn") || text.contains("nfc") ||
+            text.contains("sim") || text.contains("apn") || text.contains("cast") ||
+            text.contains("network") || text.contains("internet") -> PipeActionGlyph.SYS_WIFI
+        text.contains("battery") || text.contains("power") || text.contains("charge") -> PipeActionGlyph.SYS_BATTERY
+        text.contains("dark") || text.contains("display") || text.contains("brightness") ||
+            text.contains("refresh") || text.contains("screen") -> PipeActionGlyph.SYS_DISPLAY
+        text.contains("sound") || text.contains("volume") || text.contains("dnd") ||
+            text.contains("zen") || text.contains("audio") -> PipeActionGlyph.SYS_SOUND
+        text.contains("notif") || text.contains("bell") -> PipeActionGlyph.SYS_NOTIF
+        text.contains("storage") || text.contains("allfiles") || text.contains("disk") -> PipeActionGlyph.SYS_STORAGE
+        text.contains("security") || text.contains("privacy") || text.contains("biometric") ||
+            text.contains("lock") || text.contains("permission") || text.contains("apk") -> PipeActionGlyph.SYS_SECURITY
+        text.contains("time") || text.contains("date") || text.contains("alarm") -> PipeActionGlyph.CLOCK
+        else -> PipeActionGlyph.SETTINGS
+    }
+}
+
+/**
+ * Maps active search bar [PromptIntentMode] to its crisp terminal glyph for the compact scope chip.
+ */
+fun glyphForScopeMode(mode: PromptIntentMode): PipeActionGlyph = when (mode) {
+    PromptIntentMode.FILES_ONLY,
+    PromptIntentMode.DIRS_ONLY,
+    PromptIntentMode.SCOPED_FOLDER -> PipeActionGlyph.OPEN_FOLDER
+    PromptIntentMode.APPS_ONLY -> PipeActionGlyph.APP
+    PromptIntentMode.CONTACTS_ONLY -> PipeActionGlyph.CALL
+    PromptIntentMode.DIRECT_NUMBER_ONLY -> PipeActionGlyph.WHATSAPP
+    PromptIntentMode.BOOKMARKS_ONLY -> PipeActionGlyph.BOOKMARK
+    PromptIntentMode.FLOCCUS_ONLY -> PipeActionGlyph.FLOCCUS
+    PromptIntentMode.YOUTUBE_HISTORY_ONLY -> PipeActionGlyph.PLAY_RESUME
+    PromptIntentMode.DICTIONARY_ONLY -> PipeActionGlyph.DICTIONARY
+    PromptIntentMode.CLIPBOARD_ONLY -> PipeActionGlyph.CLIPBOARD
+    PromptIntentMode.SYSTEM_SETTINGS_ONLY -> PipeActionGlyph.SETTINGS
+    PromptIntentMode.TIMER_ALARM_ONLY -> PipeActionGlyph.CLOCK
+    PromptIntentMode.CALCULATOR_ONLY -> PipeActionGlyph.CALCULATOR
+    PromptIntentMode.HISTORY_ONLY -> PipeActionGlyph.HISTORY
+    PromptIntentMode.ADD_COMMAND -> PipeActionGlyph.QUICK_ADD
+    PromptIntentMode.RM_COMMAND -> PipeActionGlyph.REMOVE
+    PromptIntentMode.PIPES_LIST,
+    PromptIntentMode.ENGINE_ONLY,
+    PromptIntentMode.ALL -> PipeActionGlyph.SEARCH_PIPE
+}
+
+/**
+ * Compact scope label for the search bar (e.g. `f`, `set`, `yth`, `all`) so typing space stays generous.
+ */
+fun compactScopeLabel(
+    mode: PromptIntentMode,
+    prefixes: PrefixConfig,
+    scopedAlias: String? = null,
+    engineKeyword: String? = null,
+): String = when (mode) {
+    PromptIntentMode.ALL -> "all"
+    PromptIntentMode.SCOPED_FOLDER -> scopedAlias ?: "dir"
+    PromptIntentMode.ENGINE_ONLY -> engineKeyword ?: prefixes.pipesClean
+    PromptIntentMode.CONTACTS_ONLY -> prefixes.contactsClean
+    PromptIntentMode.FILES_ONLY -> prefixes.filesClean
+    PromptIntentMode.DIRS_ONLY -> "d/"
+    PromptIntentMode.BOOKMARKS_ONLY -> prefixes.bookmarksClean
+    PromptIntentMode.FLOCCUS_ONLY -> prefixes.floccusClean
+    PromptIntentMode.PIPES_LIST -> prefixes.pipesClean
+    PromptIntentMode.APPS_ONLY -> prefixes.appsClean
+    PromptIntentMode.HISTORY_ONLY -> prefixes.historyClean
+    PromptIntentMode.YOUTUBE_HISTORY_ONLY -> prefixes.youtubeHistoryClean
+    PromptIntentMode.DICTIONARY_ONLY -> prefixes.dictionaryClean
+    PromptIntentMode.CLIPBOARD_ONLY -> prefixes.clipboardClean
+    PromptIntentMode.SYSTEM_SETTINGS_ONLY -> prefixes.systemSettingsClean
+    PromptIntentMode.DIRECT_NUMBER_ONLY -> "wa"
+    PromptIntentMode.TIMER_ALARM_ONLY -> "clk"
+    PromptIntentMode.CALCULATOR_ONLY -> "="
+    PromptIntentMode.ADD_COMMAND -> "+"
+    PromptIntentMode.RM_COMMAND -> "-"
 }
 
 /**
@@ -723,8 +942,9 @@ fun AsciiBracketIconButton(
 }
 
 /**
- * Compact 26dp sharp terminal-framed icon badge matching `AsciiFileTypeBadge` (`[TXT]`, `[AHK]`)
- * for every app functionality (Apps, Shortcuts, Settings, Bookmarks, Floccus, Dictionary, Clipboard, etc.).
+ * Unified `4x2` terminal-cell framed icon badge snapped to the EXACT same pixel grid as
+ * `CellBitmapImage` (`AsciiFileTypeBadge`, `AsciiContactAvatar`, `AsciiFaviconBadge`, `AsciiYouTubeThumbBadge`),
+ * so every title column across unified search lines up on one razor-straight vertical line.
  */
 @Composable
 fun AsciiCategoryIconBadge(
@@ -733,21 +953,66 @@ fun AsciiCategoryIconBadge(
     modifier: Modifier = Modifier,
 ) {
     val c = LocalAscii.current
+    val grid = LocalGridMetrics.current
+    val density = LocalDensity.current
+    val widthDp = with(density) { (UNIFIED_THUMB_COLS * grid.cellWidthPx).toDp() }
+    val heightDp = with(density) { (UNIFIED_THUMB_ROWS * grid.lineHeightPx).toDp() }
     Box(
         modifier = modifier
             .padding(end = 6.dp)
-            .size(26.dp)
-            .clip(RoundedCornerShape(2.dp))
+            .size(width = widthDp, height = heightDp)
             .background(c.surface)
-            .border(1.dp, tint.copy(alpha = 0.65f), RoundedCornerShape(2.dp)),
+            .border(1.dp, tint.copy(alpha = 0.65f)),
         contentAlignment = Alignment.Center,
     ) {
         PipeActionIcon(
             glyph = glyph,
             tint = tint,
-            modifier = Modifier.size(13.dp),
+            modifier = Modifier.size(15.dp),
         )
     }
+}
+
+/**
+ * Unified `4x2` terminal-cell badge displaying an installed app's real launcher icon
+ * inside the crisp `1dp`-bordered terminal frame, with optional monochrome terminal desaturation.
+ */
+@Composable
+fun AsciiAppIconBadge(
+    packageName: String,
+    fallbackText: String,
+    fallbackTint: Color = LocalAscii.current.accent,
+    monochromeTint: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    var bitmap by remember(packageName) {
+        mutableStateOf(com.sujan.pipe.data.DeviceIntegrationManager.peekMemoryAppIcon(packageName))
+    }
+    LaunchedEffect(packageName) {
+        if (bitmap == null && packageName.isNotBlank()) {
+            bitmap = withContext(Dispatchers.IO) {
+                com.sujan.pipe.data.DeviceIntegrationManager.loadAppIconBitmap(context, packageName, 96)
+            }
+        }
+    }
+    val imageBitmap = remember(bitmap) { bitmap?.asImageBitmap() }
+    val monoFilter = remember(monochromeTint) {
+        if (monochromeTint) {
+            ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+        } else null
+    }
+    CellBitmapImage(
+        bitmap = imageBitmap,
+        contentDescription = "app icon for $fallbackText",
+        cellCols = UNIFIED_THUMB_COLS,
+        cellRows = UNIFIED_THUMB_ROWS,
+        placeholderText = fallbackText.trim().uppercase().take(3),
+        placeholderColor = fallbackTint,
+        fitInside = true,
+        colorFilter = monoFilter,
+        modifier = modifier.padding(end = 6.dp),
+    )
 }
 
 /**

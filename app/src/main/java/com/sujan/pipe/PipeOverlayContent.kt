@@ -122,7 +122,9 @@ import com.sujan.pipe.ui.PipeActionGlyph
 import com.sujan.pipe.ui.PipeActionIcon
 import com.sujan.pipe.ui.QuickAddInlineCard
 import com.sujan.pipe.ui.buildOverlayActionsForItem
+import com.sujan.pipe.ui.compactScopeLabel
 import com.sujan.pipe.ui.describeActionTarget
+import com.sujan.pipe.ui.glyphForScopeMode
 import com.sujan.pipe.ui.ascii.AsciiButton
 import com.sujan.pipe.ui.ascii.AsciiText
 import com.sujan.pipe.ui.ascii.AsciiTextField
@@ -159,6 +161,7 @@ internal fun SleekRaycastOverlay(
     whatsAppFlavor: WhatsAppFlavor = WhatsAppFlavor.BOTH,
     whatsAppCountryCode: String = "977",
     autoLaunchExactAlias: Boolean = false,
+    monochromeAppIcons: Boolean = false,
     initialCachedContacts: List<ContactItem> = emptyList(),
     initialCachedFiles: List<LocalFileItem>,
     initialCachedApps: List<InstalledAppItem>,
@@ -825,25 +828,13 @@ internal fun SleekRaycastOverlay(
     val glassBg = c.bg.copy(alpha = cardOpacity)
     val glassSurface = c.surface.copy(alpha = (cardOpacity + 0.08f).coerceAtMost(0.95f))
     val glassBorder = c.border.copy(alpha = 0.75f)
-    val scopeBadge = when (parsedCommand.mode) {
-        PromptIntentMode.SCOPED_FOLDER -> parsedCommand.scopedFolderBookmark?.alias ?: "dir"
-        PromptIntentMode.ENGINE_ONLY -> parsedCommand.matchedEngine?.keyword ?: "web"
-        PromptIntentMode.CONTACTS_ONLY -> "${prefixes.contactsClean}:contacts"
-        PromptIntentMode.FILES_ONLY -> "${prefixes.filesClean}:files"
-        PromptIntentMode.BOOKMARKS_ONLY -> "${prefixes.bookmarksClean}:bookmarks"
-        PromptIntentMode.FLOCCUS_ONLY -> "${prefixes.floccusClean}:floccus"
-        PromptIntentMode.PIPES_LIST -> "${prefixes.pipesClean}:pipes"
-        PromptIntentMode.APPS_ONLY -> "${prefixes.appsClean}:launcher"
-        PromptIntentMode.HISTORY_ONLY -> "${prefixes.historyClean}:history"
-        PromptIntentMode.YOUTUBE_HISTORY_ONLY -> "${prefixes.youtubeHistoryClean}:watch"
-        PromptIntentMode.DICTIONARY_ONLY -> "${prefixes.dictionaryClean}:dict"
-        PromptIntentMode.CLIPBOARD_ONLY -> "${prefixes.clipboardClean}:tools"
-        PromptIntentMode.SYSTEM_SETTINGS_ONLY -> "${prefixes.systemSettingsClean}:sys"
-        PromptIntentMode.DIRECT_NUMBER_ONLY -> "wa:num"
-        PromptIntentMode.TIMER_ALARM_ONLY -> "clk:time"
-        PromptIntentMode.CALCULATOR_ONLY -> "=:calc"
-        else -> parsedCommand.mode.scopeBadge
-    }
+    val compactScope = compactScopeLabel(
+        mode = parsedCommand.mode,
+        prefixes = prefixes,
+        scopedAlias = parsedCommand.scopedFolderBookmark?.alias,
+        engineKeyword = parsedCommand.matchedEngine?.keyword,
+    )
+    val scopeGlyph = glyphForScopeMode(parsedCommand.mode)
     val shouldShowList = input.text.isNotBlank() || showIdleSuggestions
 
     Box(
@@ -1144,12 +1135,22 @@ internal fun SleekRaycastOverlay(
                 }
 
                 if (showScopeBadge) {
-                    AsciiText(
-                        text = "[$scopeBadge]",
-                        style = AsciiType.small,
-                        color = if (parsedCommand.mode == PromptIntentMode.ALL) c.dim else c.accent,
-                        modifier = Modifier.padding(horizontal = 4.dp),
-                    )
+                    val scopeColor = if (parsedCommand.mode == PromptIntentMode.ALL) c.dim else c.accent
+                    Row(
+                        modifier = Modifier.padding(horizontal = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        AsciiText(text = "[", style = AsciiType.small, color = scopeColor, softWrap = false)
+                        if (parsedCommand.mode != PromptIntentMode.ALL) {
+                            PipeActionIcon(
+                                glyph = scopeGlyph,
+                                tint = scopeColor,
+                                modifier = Modifier.size(11.dp),
+                            )
+                        }
+                        AsciiText(text = "$compactScope]", style = AsciiType.small, color = scopeColor, softWrap = false)
+                    }
                 }
 
                 AsciiBracketIconButton(
@@ -1300,6 +1301,7 @@ internal fun SleekRaycastOverlay(
                             highlightQuery = effectiveHighlightQuery,
                             prefixes = prefixes,
                             customAlias = itemCustomAlias,
+                            monochromeAppIcons = monochromeAppIcons,
                             expandedFolderPath = expandedFolderPath,
                             expandedFolderChildren = expandedFolderChildren,
                             onExecute = { executeItem(item) },

@@ -622,6 +622,7 @@ class MainActivity : ComponentActivity() {
                 onFormCancel = viewModel::closeEngineForm,
                 onThemeModeChange = viewModel::setThemeMode,
                 onPaletteChoiceChange = viewModel::setPaletteChoice,
+                onMonochromeAppIconsChange = viewModel::setMonochromeAppIcons,
                 onHistoryEnabledChange = viewModel::setHistoryEnabled,
                 onExternalTextModeChange = viewModel::setExternalTextMode,
                 onResetDefaults = viewModel::resetEnginesToDefault,

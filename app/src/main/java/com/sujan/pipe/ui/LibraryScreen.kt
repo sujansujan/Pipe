@@ -665,20 +665,67 @@ fun PipeLibraryScreen(
         }
         }
 
-        // Thumb-zone bottom tabs with FULL NAMES (2 rows x 2 columns)
+        // Thumb-zone bottom tabs with terminal glyphs & FULL NAMES (2 rows x 2 columns)
         Column(modifier = Modifier.fillMaxWidth().background(c.bg)) {
-            AsciiCommandBar(
-                items = listOf(
-                    Triple("pipes (${engines.size})", activeTab == LibraryTab.PIPES) { activeTab = LibraryTab.PIPES },
-                    Triple("bookmarks (${bookmarks.size})", activeTab == LibraryTab.BOOKMARKS) { activeTab = LibraryTab.BOOKMARKS },
-                )
+            val libTabRows = listOf(
+                listOf(
+                    Triple("pipes (${engines.size})", PipeActionGlyph.SEARCH_PIPE, LibraryTab.PIPES),
+                    Triple("bookmarks (${bookmarks.size})", PipeActionGlyph.BOOKMARK, LibraryTab.BOOKMARKS),
+                ),
+                listOf(
+                    Triple("aliases (${universalAliases.size})", PipeActionGlyph.ALIAS, LibraryTab.ALIASES),
+                    Triple("history (${history.size})", PipeActionGlyph.HISTORY, LibraryTab.HISTORY),
+                ),
             )
-            AsciiCommandBar(
-                items = listOf(
-                    Triple("aliases (${universalAliases.size})", activeTab == LibraryTab.ALIASES) { activeTab = LibraryTab.ALIASES },
-                    Triple("history (${history.size})", activeTab == LibraryTab.HISTORY) { activeTab = LibraryTab.HISTORY },
-                )
-            )
+            libTabRows.forEach { tabRow ->
+                AsciiRule(glyph = "-", color = c.dim)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 46.dp)
+                        .background(c.bg)
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    tabRow.forEach { (lbl, glyph, tab) ->
+                        val active = activeTab == tab
+                        val src = remember { MutableInteractionSource() }
+                        val pressed by src.collectIsPressedAsState()
+                        val highlighted = active || pressed
+                        val ink = if (active) c.accent else if (pressed) c.cyan else c.dim
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 46.dp)
+                                .background(if (highlighted) c.surface else Color.Transparent)
+                                .clickable(
+                                    interactionSource = src,
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClick = { activeTab = tab },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                PipeActionIcon(
+                                    glyph = glyph,
+                                    tint = ink,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                AsciiText(
+                                    text = lbl,
+                                    style = if (active) AsciiType.title else AsciiType.body,
+                                    color = ink,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

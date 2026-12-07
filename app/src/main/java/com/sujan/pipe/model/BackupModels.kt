@@ -37,6 +37,7 @@ data class BackupAppSettings(
     val dictionarySourcePath: String? = null,
     val excludedExtensions: List<String> = emptyList(),
     val hiddenItemKeys: List<String> = emptyList(),
+    val monochromeAppIcons: Boolean? = null,
 )
 
 /**

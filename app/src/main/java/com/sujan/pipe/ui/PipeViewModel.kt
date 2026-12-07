@@ -139,6 +139,7 @@ data class PipeUiState(
     val history: List<SearchHistoryEntry> = emptyList(),
     val themeMode: ThemeMode = ThemeMode.System,
     val paletteChoice: PaletteChoice = PaletteChoice.DRACULA,
+    val monochromeAppIcons: Boolean = false,
     val historyEnabled: Boolean = true,
     val externalTextMode: ExternalTextMode = ExternalTextMode.OPEN_OVERLAY,
     val overlayOpacity: Float = 0.88f,
@@ -198,6 +199,7 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
             usageCounts = repository.loadUsageCounts(),
             themeMode = repository.loadThemeMode(),
             paletteChoice = repository.loadPaletteChoice(),
+            monochromeAppIcons = repository.loadMonochromeAppIcons(),
             historyEnabled = repository.isHistoryEnabled(),
             externalTextMode = repository.loadExternalTextMode(),
             overlayOpacity = repository.loadOverlayOpacity(),
@@ -1113,6 +1115,11 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
         _uiState.update { it.copy(paletteChoice = c) }
     }
 
+    fun setMonochromeAppIcons(enabled: Boolean) {
+        repository.saveMonochromeAppIcons(enabled)
+        _uiState.update { it.copy(monochromeAppIcons = enabled) }
+    }
+
     fun setHistoryEnabled(e: Boolean) {
         repository.setHistoryEnabled(e)
         _uiState.update { it.copy(historyEnabled = e) }
@@ -1190,6 +1197,7 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
                 preferredBrowserPackage = repository.loadPreferredBrowserPackage(),
                 themeMode = repository.loadThemeMode(),
                 paletteChoice = repository.loadPaletteChoice(),
+                monochromeAppIcons = repository.loadMonochromeAppIcons(),
                 historyEnabled = repository.isHistoryEnabled(),
                 externalTextMode = repository.loadExternalTextMode(),
                 hourlyAutoIndexEnabled = repository.loadHourlyAutoIndexEnabled(),

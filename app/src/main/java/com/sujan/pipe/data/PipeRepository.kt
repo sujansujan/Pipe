@@ -239,6 +239,7 @@ class PipeRepository(context: Context) {
             dictionarySourcePath = loadDictionarySourcePath(),
             excludedExtensions = loadExcludedExtensions(),
             hiddenItemKeys = loadHiddenItemKeys().sorted(),
+            monochromeAppIcons = loadMonochromeAppIcons(),
         ),
     )
 
@@ -323,6 +324,7 @@ class PipeRepository(context: Context) {
             if (s.hiddenItemKeys.isNotEmpty()) {
                 saveHiddenItemKeys(s.hiddenItemKeys.toSet())
             }
+            s.monochromeAppIcons?.let { saveMonochromeAppIcons(it) }
         }
     }
 
@@ -594,6 +596,13 @@ class PipeRepository(context: Context) {
 
     fun saveExcludedFolders(folders: List<String>) {
         prefs.edit().putString("excluded_folders_v1", folders.map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString(",")).apply()
+    }
+
+    fun loadMonochromeAppIcons(): Boolean =
+        prefs.getBoolean("monochrome_app_icons_v1", false)
+
+    fun saveMonochromeAppIcons(enabled: Boolean) {
+        prefs.edit().putBoolean("monochrome_app_icons_v1", enabled).apply()
     }
 
     fun loadExcludedExtensions(): List<String> {

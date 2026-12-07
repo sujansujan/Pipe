@@ -40,6 +40,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -147,6 +148,7 @@ fun AsciiRaycastRow(
     onSwipeRightSecondary: (() -> Unit)? = null,
     prefixes: PrefixConfig = PrefixConfig(),
     customAlias: String? = null,
+    monochromeAppIcons: Boolean = false,
     highlightQuery: String = "",
     isFolderExpanded: Boolean = false,
     expandedChildren: List<LocalFileItem> = emptyList(),
@@ -230,7 +232,7 @@ fun AsciiRaycastRow(
             subtitleText = if (item.expression.isBlank()) {
                 "tap or press RET to switch keyboard to T9 keypad"
             } else {
-                "${PipeCalculator.prettifyExpression(item.expression)} â€¢ tap to open T9 keypad"
+                "${PipeCalculator.prettifyExpression(item.expression)} \u00B7 tap to open T9 keypad"
             }
             hasActionSheet = false
             folderPeekPath = null
@@ -398,6 +400,15 @@ fun AsciiRaycastRow(
                 .fillMaxWidth()
                 .heightIn(min = 44.dp)
                 .background(rowBg)
+                .drawBehind {
+                    if (isTop) {
+                        drawRect(
+                            color = c.accent,
+                            topLeft = Offset.Zero,
+                            size = Size(2.5.dp.toPx(), size.height),
+                        )
+                    }
+                }
                 .pointerInput(item.usageKey, onOpenAliasDialog, onSwipeRightSecondary) {
                     var accumX = 0f
                     var triggered = false
@@ -430,28 +441,14 @@ fun AsciiRaycastRow(
                         if (hasActionSheet) onOpenActionSheet() else onExecute()
                     },
                 )
-                .padding(start = 6.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AsciiText(
-                text = "$pointer ",
-                style = if (isTop) AsciiType.title else AsciiType.body,
-                color = if (isTop) c.purple else c.dim,
-            )
-
-            AsciiKindBadge(
-                tag = tagText,
-                color = tagColor,
-                inverted = false,
-            )
-
-            Spacer(Modifier.width(6.dp))
-
-            when {
-                item is com.sujan.pipe.domain.PaletteItem.ContactAction -> {
+            when (item) {
+                is com.sujan.pipe.domain.PaletteItem.ContactAction -> {
                     AsciiContactAvatar(contact = item.contact)
                 }
-                item is com.sujan.pipe.domain.PaletteItem.FileAction -> {
+                is com.sujan.pipe.domain.PaletteItem.FileAction -> {
                     AsciiFileTypeBadge(
                         name = item.file.name,
                         isDirectory = item.file.isDirectory,
@@ -460,7 +457,56 @@ fun AsciiRaycastRow(
                         onImageClick = { onPreviewChildImage?.invoke(item.file) ?: onOpenActionSheet() },
                     )
                 }
-                item is com.sujan.pipe.domain.PaletteItem.BookmarkAction -> {
+                is com.sujan.pipe.domain.PaletteItem.AppAction -> {
+                    AsciiAppIconBadge(
+                        packageName = item.app.packageName,
+                        fallbackText = item.app.label,
+                        fallbackTint = c.accent,
+                        monochromeTint = monochromeAppIcons,
+                    )
+                }
+                is com.sujan.pipe.domain.PaletteItem.AppShortcutAction -> {
+                    AsciiAppIconBadge(
+                        packageName = item.shortcut.packageName,
+                        fallbackText = item.shortcut.appLabel,
+                        fallbackTint = tagColor,
+                        monochromeTint = monochromeAppIcons,
+                    )
+                }
+                is com.sujan.pipe.domain.PaletteItem.SystemSettingAction -> {
+                    AsciiCategoryIconBadge(
+                        glyph = glyphForSystemSetting(item.shortcut),
+                        tint = tagColor,
+                    )
+                }
+                is com.sujan.pipe.domain.PaletteItem.DirectNumberAction -> {
+                    val glyph = when (item.primaryMode) {
+                        DirectNumberPrimaryMode.WHATSAPP_PERSONAL -> PipeActionGlyph.WHATSAPP
+                        DirectNumberPrimaryMode.WHATSAPP_BUSINESS -> PipeActionGlyph.WHATSAPP_BIZ
+                        DirectNumberPrimaryMode.SMS -> PipeActionGlyph.SMS
+                        DirectNumberPrimaryMode.CALL -> PipeActionGlyph.CALL
+                    }
+                    AsciiCategoryIconBadge(glyph = glyph, tint = c.good)
+                }
+                is com.sujan.pipe.domain.PaletteItem.TimerAlarmAction -> {
+                    AsciiCategoryIconBadge(glyph = PipeActionGlyph.CLOCK, tint = c.warn)
+                }
+                is com.sujan.pipe.domain.PaletteItem.CalculatorAction -> {
+                    AsciiCategoryIconBadge(glyph = PipeActionGlyph.CALCULATOR, tint = c.accent)
+                }
+                is com.sujan.pipe.domain.PaletteItem.DictionaryAction -> {
+                    AsciiCategoryIconBadge(glyph = PipeActionGlyph.DICTIONARY, tint = c.accent3)
+                }
+                is com.sujan.pipe.domain.PaletteItem.ClipboardAction -> {
+                    AsciiCategoryIconBadge(glyph = PipeActionGlyph.CLIPBOARD, tint = c.cyan)
+                }
+                is com.sujan.pipe.domain.PaletteItem.QuickAddAction -> {
+                    AsciiCategoryIconBadge(glyph = PipeActionGlyph.QUICK_ADD, tint = tagColor)
+                }
+                is com.sujan.pipe.domain.PaletteItem.QuickRemoveAction -> {
+                    AsciiCategoryIconBadge(glyph = PipeActionGlyph.REMOVE, tint = c.error)
+                }
+                is com.sujan.pipe.domain.PaletteItem.BookmarkAction -> {
                     if (item.bookmark.kind == BookmarkKind.LINK) {
                         AsciiFaviconBadge(
                             url = item.bookmark.target,
@@ -483,33 +529,29 @@ fun AsciiRaycastRow(
                         )
                     }
                 }
-                item is com.sujan.pipe.domain.PaletteItem.EngineAction -> {
+                is com.sujan.pipe.domain.PaletteItem.EngineAction -> {
                     AsciiFaviconBadge(
                         url = item.engine.homeUrl,
                         fallbackText = item.engine.keyword,
                         fallbackColor = c.forRole(item.engine.colorRole),
                     )
                 }
-                item is com.sujan.pipe.domain.PaletteItem.DirectUrlAction -> {
+                is com.sujan.pipe.domain.PaletteItem.DirectUrlAction -> {
                     AsciiFaviconBadge(
                         url = item.targetUrl,
                         fallbackText = item.displayHost.removePrefix("www."),
                         fallbackColor = c.green,
                     )
                 }
-                item is com.sujan.pipe.domain.PaletteItem.HistoryAction -> {
-                    AsciiFaviconBadge(
-                        url = item.entry.resolvedUrl,
-                        fallbackText = item.entry.engineKeyword.ifBlank { item.entry.engineName },
-                        fallbackColor = c.purple,
-                    )
+                is com.sujan.pipe.domain.PaletteItem.HistoryAction -> {
+                    AsciiCategoryIconBadge(glyph = PipeActionGlyph.HISTORY, tint = c.purple)
                 }
-                item is com.sujan.pipe.domain.PaletteItem.YouTubeWatchAction -> {
+                is com.sujan.pipe.domain.PaletteItem.YouTubeWatchAction -> {
                     AsciiYouTubeThumbBadge(
                         thumbnailPath = item.entry?.thumbnailPath.orEmpty(),
                     )
                 }
-                item is com.sujan.pipe.domain.PaletteItem.FloccusBookmarkAction -> {
+                is com.sujan.pipe.domain.PaletteItem.FloccusBookmarkAction -> {
                     val fb = item.bookmark
                     if (fb != null) {
                         AsciiFaviconBadge(
@@ -517,6 +559,8 @@ fun AsciiRaycastRow(
                             fallbackText = prefixes.floccusClean,
                             fallbackColor = c.accent3,
                         )
+                    } else {
+                        AsciiCategoryIconBadge(glyph = PipeActionGlyph.FLOCCUS, tint = c.accent3)
                     }
                 }
             }
@@ -540,108 +584,21 @@ fun AsciiRaycastRow(
                 )
             }
 
-            if (folderPeekPath != null && onToggleFolderPeek != null) {
-                AsciiButton(
-                    label = if (isFolderExpanded) "-" else "+",
-                    onClick = { onToggleFolderPeek(folderPeekPath) },
-                    spokenLabel = "peek inside $titleText",
-                )
-            }
-
-
-
-            if (isTop) {
-                AsciiText(
-                    text = "*1",
-                    style = AsciiType.title,
-                    color = c.yellow,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-            }
-
-            if (item is com.sujan.pipe.domain.PaletteItem.DirectNumberAction) {
-                AsciiButton(
-                    label = "wa",
-                    onClick = { onExecuteDirectNumber(item, DirectNumberPrimaryMode.WHATSAPP_PERSONAL) },
-                    primary = isTop && item.primaryMode == DirectNumberPrimaryMode.WHATSAPP_PERSONAL,
-                )
-                AsciiButton(
-                    label = "wa.b",
-                    onClick = { onExecuteDirectNumber(item, DirectNumberPrimaryMode.WHATSAPP_BUSINESS) },
-                    primary = isTop && item.primaryMode == DirectNumberPrimaryMode.WHATSAPP_BUSINESS,
-                )
-                AsciiButton(
-                    label = "call",
-                    onClick = { onExecuteDirectNumber(item, DirectNumberPrimaryMode.CALL) },
-                    primary = isTop && item.primaryMode == DirectNumberPrimaryMode.CALL,
-                )
-            } else if (item is com.sujan.pipe.domain.PaletteItem.TimerAlarmAction) {
-                AsciiButton(
-                    label = "ui",
-                    onClick = { onExecuteTimerAlarm(item, false) },
-                )
-                AsciiButton(
-                    label = "start",
-                    onClick = { onExecuteTimerAlarm(item, true) },
-                    primary = isTop,
-                )
-            } else if (item is com.sujan.pipe.domain.PaletteItem.YouTubeWatchAction && item.entry != null && item.entry.hasResumePosition) {
-                AsciiButton(
-                    label = "res",
-                    onClick = { onResumeYouTubeWatch(item.entry) },
-                    primary = isTop,
-                    spokenLabel = "resume at ${item.entry.formattedPosition}",
-                )
-            }
-
             if (hasActionSheet) {
-                AsciiButton(
-                    label = "...",
+                AsciiBracketIconButton(
+                    glyph = PipeActionGlyph.ACTIONS_MENU,
                     onClick = onOpenActionSheet,
                     spokenLabel = "more actions for $titleText",
-                )
-            } else if (item is com.sujan.pipe.domain.PaletteItem.YouTubeWatchAction && item.isSetupPrompt) {
-                AsciiButton(
-                    label = "setup",
-                    onClick = onExecute,
-                    primary = true,
-                )
-            } else if (item is com.sujan.pipe.domain.PaletteItem.FloccusBookmarkAction && item.isSetupPrompt) {
-                AsciiButton(
-                    label = "setup",
-                    onClick = onExecute,
-                    primary = true,
-                )
-            } else if (item is com.sujan.pipe.domain.PaletteItem.CalculatorAction) {
-                AsciiButton(
-                    label = "t9",
-                    onClick = onExecute,
-                    primary = true,
-                )
-            } else if (item is com.sujan.pipe.domain.PaletteItem.DictionaryAction && item.isSetupPrompt) {
-                AsciiButton(
-                    label = "load",
-                    onClick = onExecute,
-                    primary = true,
-                )
-            } else if (item is com.sujan.pipe.domain.PaletteItem.ClipboardAction) {
-                AsciiButton(
-                    label = "run",
-                    onClick = onExecute,
                     primary = isTop,
+                    dimmed = !isTop,
                 )
-            } else if (item is com.sujan.pipe.domain.PaletteItem.QuickAddAction) {
-                AsciiButton(
-                    label = if (item.isReadyToCommit) "save" else "form",
+            } else {
+                AsciiBracketIconButton(
+                    glyph = PipeActionGlyph.OPEN,
                     onClick = onExecute,
-                    primary = item.isReadyToCommit,
-                )
-            } else if (item is com.sujan.pipe.domain.PaletteItem.QuickRemoveAction) {
-                AsciiButton(
-                    label = "del",
-                    onClick = onExecute,
-                    primary = true,
+                    spokenLabel = "run $titleText",
+                    primary = isTop,
+                    dimmed = !isTop,
                 )
             }
         }

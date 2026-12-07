@@ -189,6 +189,7 @@ class PipeOverlayActivity : ComponentActivity() {
         val whatsAppCountryCode = repository.loadWhatsAppCountryCode()
         val autoLaunchExactAlias = repository.loadAutoLaunchExactAlias()
         val floccusUnifiedSearch = repository.loadFloccusUnifiedSearch()
+        val monochromeAppIcons = repository.loadMonochromeAppIcons()
 
         setContent {
             val spec = launchSpec
@@ -220,6 +221,7 @@ class PipeOverlayActivity : ComponentActivity() {
                     whatsAppFlavor = whatsAppFlavor,
                     whatsAppCountryCode = whatsAppCountryCode,
                     autoLaunchExactAlias = autoLaunchExactAlias,
+                    monochromeAppIcons = monochromeAppIcons,
                     initialCachedContacts = DeviceIntegrationManager.peekMemoryContacts(),
                     initialCachedFiles = DeviceIntegrationManager.peekMemoryStorageFiles(),
                     initialCachedApps = DeviceIntegrationManager.peekMemoryInstalledApps(),
