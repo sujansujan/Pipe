@@ -74,6 +74,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalContext
 import com.sujan.pipe.data.ExternalTextMode
@@ -121,6 +122,10 @@ import com.sujan.pipe.ui.ascii.CellBitmapImage
 import com.sujan.pipe.ui.ascii.CellGrid
 import com.sujan.pipe.ui.ascii.LocalGridMetrics
 import com.sujan.pipe.ui.ascii.LocalAscii
+import com.sujan.pipe.ui.ascii.NerdGlyph
+import com.sujan.pipe.ui.ascii.NerdIcon
+import com.sujan.pipe.ui.ascii.UNIFIED_THUMB_COLS
+import com.sujan.pipe.ui.ascii.UNIFIED_THUMB_ROWS
 import com.sujan.pipe.ui.ascii.PaletteChoice
 import com.sujan.pipe.ui.ascii.PipeTheme
 import com.sujan.pipe.ui.ascii.ThemeMode
@@ -575,32 +580,39 @@ fun AsciiFileTypeBadge(
         return
     }
     val ext = name.substringAfterLast('.', "").lowercase()
-    val (tag, tint) = when {
-        isDirectory -> "DIR" to c.orange
-        ext == "pdf" -> "PDF" to c.red
-        ext in setOf("doc", "docx", "odt", "rtf") -> "DOC" to c.cyan
-        ext in setOf("xls", "xlsx", "ods", "csv", "tsv") -> "XLS" to c.green
-        ext in setOf("ppt", "pptx", "odp") -> "PPT" to c.orange
-        ext == "md" -> "MD" to c.purple
-        ext in setOf("txt", "log") -> "TXT" to c.fg
-        ext in setOf("json", "jsonl", "xml", "yaml", "yml", "toml") -> "JSN" to c.purple
-        ext in setOf("zip", "tar", "gz", "tgz", "7z", "rar", "xz") -> "ZIP" to c.yellow
-        ext == "apk" -> "APK" to c.green
-        ext in setOf("mp3", "wav", "flac", "ogg", "m4a", "opus", "aac") -> "AUD" to c.pink
-        ext in setOf("mp4", "mkv", "webm", "mov", "avi", "3gp") -> "VID" to c.purple
-        ext in setOf("kt", "java", "py", "js", "ts", "tsx", "rs", "c", "cpp", "h", "sh", "html", "css") -> "SRC" to c.cyan
-        ext.isNotEmpty() -> ext.uppercase().take(3) to c.dim
-        else -> "FIL" to c.dim
+    val (glyph, tint) = when {
+        isDirectory -> NerdGlyph.FOLDER to c.orange
+        ext == "pdf" -> NerdGlyph.FILE_PDF to c.red
+        ext in setOf("doc", "docx", "odt", "rtf", "txt", "log") -> NerdGlyph.FILE_DOC to c.cyan
+        ext in setOf("xls", "xlsx", "ods", "csv", "tsv") -> NerdGlyph.FILE_SHEET to c.green
+        ext in setOf("ppt", "pptx", "odp") -> NerdGlyph.FILE_SLIDES to c.orange
+        ext == "md" -> NerdGlyph.FILE_MARKDOWN to c.purple
+        ext in setOf("json", "jsonl", "xml", "yaml", "yml", "toml") -> NerdGlyph.FILE_JSON to c.purple
+        ext in setOf("zip", "tar", "gz", "tgz", "7z", "rar", "xz") -> NerdGlyph.FILE_ARCHIVE to c.yellow
+        ext == "apk" -> NerdGlyph.FILE_APK to c.green
+        ext in setOf("mp3", "wav", "flac", "ogg", "m4a", "opus", "aac") -> NerdGlyph.FILE_AUDIO to c.pink
+        ext in setOf("mp4", "mkv", "webm", "mov", "avi", "3gp") -> NerdGlyph.FILE_VIDEO to c.purple
+        ext in setOf("kt", "java", "py", "js", "ts", "tsx", "rs", "c", "cpp", "h", "sh", "html", "css", "ahk") -> NerdGlyph.FILE_CODE to c.cyan
+        else -> NerdGlyph.FILE_GENERIC to c.dim
     }
-    CellBitmapImage(
-        bitmap = null,
-        contentDescription = if (isDirectory) "folder $name" else "$tag file $name",
-        cellCols = com.sujan.pipe.ui.ascii.UNIFIED_THUMB_COLS,
-        cellRows = com.sujan.pipe.ui.ascii.UNIFIED_THUMB_ROWS,
-        placeholderText = tag,
-        placeholderColor = tint,
-        modifier = modifier.padding(end = 6.dp),
-    )
+    val grid = LocalGridMetrics.current
+    val density = LocalDensity.current
+    val widthDp = with(density) { (UNIFIED_THUMB_COLS * grid.cellWidthPx).toDp() }
+    val heightDp = with(density) { (UNIFIED_THUMB_ROWS * grid.lineHeightPx).toDp() }
+    Box(
+        modifier = modifier
+            .padding(end = 6.dp)
+            .size(width = widthDp, height = heightDp)
+            .background(c.surface)
+            .border(1.dp, tint.copy(alpha = 0.65f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        NerdIcon(
+            glyph = glyph,
+            tint = tint,
+            size = 17.sp,
+        )
+    }
 }
 
 @Composable

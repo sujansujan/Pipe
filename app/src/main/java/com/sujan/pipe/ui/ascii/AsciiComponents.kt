@@ -65,6 +65,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -341,6 +342,8 @@ fun AsciiButton(
     primary: Boolean = false,
     secondary: Boolean = false,
     destructive: Boolean = false,
+    icon: String? = null,
+    showIcon: Boolean = true,
     spokenLabel: String = label.trim('[', ']', '(', ')', '!', ' '),
 ) {
     val c = LocalAscii.current
@@ -351,12 +354,32 @@ fun AsciiButton(
     val clean = label.trim()
     val isSec = secondary || clean.equals("cancel", ignoreCase = true) || clean.equals("close", ignoreCase = true) || clean.equals("keep", ignoreCase = true)
     val isDest = destructive || clean.equals("del", ignoreCase = true) || clean.equals("delete", ignoreCase = true) || clean.equals("unin", ignoreCase = true) || clean.equals("uninstall", ignoreCase = true)
-    val formatted = when {
-        clean.startsWith("[") || clean.startsWith("(") -> clean
-        isDest -> "[ ${clean.trimEnd('!')}! ]"
-        isSec -> "( $clean )"
-        else -> "[ $clean ]"
+    val alreadyBracketed = clean.startsWith("[") || clean.startsWith("(")
+
+    val spec = remember(clean, icon, showIcon, alreadyBracketed) {
+        if (!showIcon || alreadyBracketed) {
+            ButtonIconSpec(leadingIcon = icon, displayText = clean)
+        } else if (icon != null) {
+            ButtonIconSpec(
+                leadingIcon = icon,
+                displayText = clean.removePrefix("< ").removePrefix("+ ").removePrefix("! ").trim(),
+            )
+        } else {
+            inferButtonIconSpec(clean)
+        }
     }
+
+    val openBr = when {
+        alreadyBracketed -> ""
+        isSec -> "("
+        else -> "["
+    }
+    val closeBr = when {
+        alreadyBracketed -> ""
+        isSec -> ")"
+        else -> "]"
+    }
+
     val ink = when {
         !enabled -> c.dim
         isDest -> c.red
@@ -364,6 +387,8 @@ fun AsciiButton(
         isSec -> c.dim
         else -> c.cyan
     }
+    val effectiveInk = if (pressed) c.bg else ink
+    val textStyle = if (primary || pressed || isDest) AsciiType.title else AsciiType.body
 
     Box(
         modifier = modifier
@@ -385,17 +410,41 @@ fun AsciiButton(
             .padding(horizontal = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
-        AsciiText(
-            text = formatted,
-            color = if (pressed) c.bg else ink,
-            style = if (primary || pressed || isDest) AsciiType.title else AsciiType.body,
-            softWrap = false,
-            maxLines = 1,
+        Row(
             modifier = Modifier
                 .background(if (pressed) ink else Color.Transparent)
-                .padding(horizontal = 2.dp, vertical = 2.dp)
+                .padding(horizontal = 3.dp, vertical = 2.dp)
                 .clearAndSetSemantics {},
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (openBr.isNotEmpty()) {
+                AsciiText(text = openBr, color = effectiveInk, style = textStyle, softWrap = false, maxLines = 1)
+            }
+            if (spec.leadingIcon != null) {
+                NerdIcon(glyph = spec.leadingIcon, tint = effectiveInk, size = 14.sp)
+            }
+            if (spec.displayText.isNotEmpty()) {
+                val txt = if (isDest && !alreadyBracketed && spec.leadingIcon == null) {
+                    "${spec.displayText.trimEnd('!')}!"
+                } else {
+                    spec.displayText
+                }
+                AsciiText(
+                    text = txt,
+                    color = effectiveInk,
+                    style = textStyle,
+                    softWrap = false,
+                    maxLines = 1,
+                )
+            }
+            if (spec.trailingIcon != null) {
+                NerdIcon(glyph = spec.trailingIcon, tint = effectiveInk, size = 13.sp)
+            }
+            if (closeBr.isNotEmpty()) {
+                AsciiText(text = closeBr, color = effectiveInk, style = textStyle, softWrap = false, maxLines = 1)
+            }
+        }
     }
 }
 

@@ -241,6 +241,7 @@ internal fun SleekOverlayRow(
                 spokenLabel = "open actions menu",
                 primary = isTop,
                 dimmed = !isTop,
+                bracketed = isTop,
             )
         }
     }

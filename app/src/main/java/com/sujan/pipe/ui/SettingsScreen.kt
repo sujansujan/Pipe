@@ -1604,13 +1604,13 @@ internal fun PipeSettingsScreen(
         // Thumb-zone bottom Settings tabs with FULL NAMES (2 rows)
         Column(modifier = Modifier.fillMaxWidth().background(c.bg)) {
             val tabRow1 = listOf(
-                Triple("overlay", PipeActionGlyph.OPEN_APP, SettingsSection.OVERLAY),
+                Triple("overlay", PipeActionGlyph.OVERLAY, SettingsSection.OVERLAY),
                 Triple("index", PipeActionGlyph.SYS_STORAGE, SettingsSection.INDEX),
-                Triple("theme", PipeActionGlyph.SYS_DISPLAY, SettingsSection.THEME),
+                Triple("theme", PipeActionGlyph.THEME, SettingsSection.THEME),
             )
             val tabRow2 = listOf(
-                Triple("routing", PipeActionGlyph.SEARCH_PIPE, SettingsSection.ROUTING),
-                Triple("backup", PipeActionGlyph.COPY, SettingsSection.BACKUP),
+                Triple("routing", PipeActionGlyph.ROUTING, SettingsSection.ROUTING),
+                Triple("backup", PipeActionGlyph.SAVE, SettingsSection.BACKUP),
             )
             listOf(tabRow1, tabRow2).forEach { tabRow ->
                 AsciiRule(glyph = "-", color = c.dim)

@@ -34,20 +34,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -57,7 +53,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.sujan.pipe.domain.PaletteItem
 import com.sujan.pipe.domain.PromptIntentMode
 import com.sujan.pipe.model.BookmarkKind
@@ -75,6 +73,8 @@ import com.sujan.pipe.ui.ascii.AsciiType
 import com.sujan.pipe.ui.ascii.CellBitmapImage
 import com.sujan.pipe.ui.ascii.LocalAscii
 import com.sujan.pipe.ui.ascii.LocalGridMetrics
+import com.sujan.pipe.ui.ascii.NerdGlyph
+import com.sujan.pipe.ui.ascii.NerdIcon
 import com.sujan.pipe.ui.ascii.UNIFIED_THUMB_COLS
 import com.sujan.pipe.ui.ascii.UNIFIED_THUMB_ROWS
 import kotlinx.coroutines.Dispatchers
@@ -82,55 +82,60 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Unique, recognizable custom vector glyphs drawn with Compose Canvas
- * (zero missing-glyph boxes in JetBrains Mono and crisp at any DPI).
+ * All-outline Nerd Font v3 (`SymbolsNerdFontMono`) glyphs used across Pipe's search bar,
+ * Actions menu, tabs, and category badges.
  */
-enum class PipeActionGlyph {
-    ACTIONS_MENU,
-    OPEN,
-    PREVIEW,
-    SHARE,
-    OPEN_FOLDER,
-    COPY,
-    CALL,
-    SMS,
-    WHATSAPP,
-    WHATSAPP_BIZ,
-    PLAY_RESUME,
-    PLAY_START,
-    APP_INFO,
-    UNINSTALL,
-    BOOKMARK,
-    EDIT,
-    ALIAS,
-    HIDE_ITEM,
-    EXCLUDE_FOLDER,
-    EXCLUDE_EXT,
-    DELETE,
-    QUICK_ADD,
-    OPEN_APP,
-    CALCULATOR,
-    CLOCK,
-    SETTINGS,
-    APP,
-    SHORTCUT,
-    DICTIONARY,
-    CLIPBOARD,
-    HISTORY,
-    SEARCH_PIPE,
-    LINK,
-    FLOCCUS,
-    REMOVE,
-    CLEAR,
-    SYS_ADB,
-    SYS_WIFI,
-    SYS_BLUETOOTH,
-    SYS_BATTERY,
-    SYS_DISPLAY,
-    SYS_SOUND,
-    SYS_STORAGE,
-    SYS_SECURITY,
-    SYS_NOTIF,
+enum class PipeActionGlyph(val nerdChar: String) {
+    ACTIONS_MENU(NerdGlyph.ACTIONS_MENU),
+    OPEN(NerdGlyph.OPEN),
+    PREVIEW(NerdGlyph.PREVIEW),
+    SHARE(NerdGlyph.SHARE),
+    OPEN_FOLDER(NerdGlyph.OPEN_FOLDER),
+    COPY(NerdGlyph.COPY),
+    CALL(NerdGlyph.CALL),
+    SMS(NerdGlyph.SMS),
+    WHATSAPP(NerdGlyph.WHATSAPP),
+    WHATSAPP_BIZ(NerdGlyph.WHATSAPP_BIZ),
+    PLAY_RESUME(NerdGlyph.PLAY_RESUME),
+    PLAY_START(NerdGlyph.PLAY_START),
+    APP_INFO(NerdGlyph.APP_INFO),
+    UNINSTALL(NerdGlyph.UNINSTALL),
+    BOOKMARK(NerdGlyph.BOOKMARK),
+    EDIT(NerdGlyph.EDIT),
+    ALIAS(NerdGlyph.ALIAS),
+    HIDE_ITEM(NerdGlyph.HIDE_ITEM),
+    EXCLUDE_FOLDER(NerdGlyph.EXCLUDE_FOLDER),
+    EXCLUDE_EXT(NerdGlyph.EXCLUDE_EXT),
+    DELETE(NerdGlyph.DELETE),
+    QUICK_ADD(NerdGlyph.QUICK_ADD),
+    OPEN_APP(NerdGlyph.OPEN_APP),
+    CALCULATOR(NerdGlyph.CALCULATOR),
+    CLOCK(NerdGlyph.CLOCK),
+    SETTINGS(NerdGlyph.SETTINGS),
+    APP(NerdGlyph.APP),
+    SHORTCUT(NerdGlyph.SHORTCUT),
+    DICTIONARY(NerdGlyph.DICTIONARY),
+    CLIPBOARD(NerdGlyph.CLIPBOARD),
+    HISTORY(NerdGlyph.HISTORY),
+    SEARCH_PIPE(NerdGlyph.SEARCH_PIPE),
+    LINK(NerdGlyph.LINK),
+    FLOCCUS(NerdGlyph.FLOCCUS),
+    REMOVE(NerdGlyph.REMOVE),
+    CLEAR(NerdGlyph.CLEAR),
+    OVERLAY(NerdGlyph.OVERLAY),
+    THEME(NerdGlyph.THEME),
+    ROUTING(NerdGlyph.ROUTING),
+    SAVE(NerdGlyph.SAVE),
+    YOUTUBE(NerdGlyph.YOUTUBE),
+    SYS_ADB(NerdGlyph.SYS_ADB),
+    SYS_WIFI(NerdGlyph.SYS_WIFI),
+    SYS_BLUETOOTH(NerdGlyph.SYS_BLUETOOTH),
+    SYS_BATTERY(NerdGlyph.SYS_BATTERY),
+    SYS_DISPLAY(NerdGlyph.SYS_DISPLAY),
+    SYS_SOUND(NerdGlyph.SYS_SOUND),
+    SYS_STORAGE(NerdGlyph.SYS_STORAGE),
+    SYS_SECURITY(NerdGlyph.SYS_SECURITY),
+    SYS_NOTIF(NerdGlyph.SYS_NOTIF),
 }
 
 enum class OverlayActionTone {
@@ -158,633 +163,13 @@ fun PipeActionIcon(
     glyph: PipeActionGlyph,
     tint: Color,
     modifier: Modifier = Modifier.size(14.dp),
+    iconSize: TextUnit = 14.sp,
 ) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val sw = (minOf(w, h) * 0.095f).coerceAtLeast(1.15f)
-        val stroke = Stroke(width = sw, cap = StrokeCap.Round, join = StrokeJoin.Round)
-
-        when (glyph) {
-            PipeActionGlyph.ACTIONS_MENU -> {
-                // Classic 4-loop Command / Actions knot (unique & unmistakable)
-                val r = w * 0.165f
-                val inset = w * 0.34f
-                val far = w * 0.66f
-                // Center square rails
-                drawLine(tint, Offset(inset, r * 2f), Offset(inset, h - r * 2f), sw, StrokeCap.Round)
-                drawLine(tint, Offset(far, r * 2f), Offset(far, h - r * 2f), sw, StrokeCap.Round)
-                drawLine(tint, Offset(r * 2f, inset), Offset(w - r * 2f, inset), sw, StrokeCap.Round)
-                drawLine(tint, Offset(r * 2f, far), Offset(w - r * 2f, far), sw, StrokeCap.Round)
-                // 4 corner loops
-                drawCircle(tint, radius = r, center = Offset(inset - r, inset - r), style = stroke)
-                drawCircle(tint, radius = r, center = Offset(far + r, inset - r), style = stroke)
-                drawCircle(tint, radius = r, center = Offset(inset - r, far + r), style = stroke)
-                drawCircle(tint, radius = r, center = Offset(far + r, far + r), style = stroke)
-            }
-
-            PipeActionGlyph.OPEN -> {
-                // Box with arrow pointing out top-right
-                val boxPath = Path().apply {
-                    moveTo(w * 0.48f, h * 0.22f)
-                    lineTo(w * 0.18f, h * 0.22f)
-                    lineTo(w * 0.18f, h * 0.84f)
-                    lineTo(w * 0.78f, h * 0.84f)
-                    lineTo(w * 0.78f, h * 0.54f)
-                }
-                drawPath(boxPath, tint, style = stroke)
-                drawLine(tint, Offset(w * 0.44f, h * 0.56f), Offset(w * 0.84f, h * 0.16f), sw, StrokeCap.Round)
-                val head = Path().apply {
-                    moveTo(w * 0.60f, h * 0.16f)
-                    lineTo(w * 0.84f, h * 0.16f)
-                    lineTo(w * 0.84f, h * 0.40f)
-                }
-                drawPath(head, tint, style = stroke)
-            }
-
-            PipeActionGlyph.PREVIEW -> {
-                // Eye outline with iris
-                val eye = Path().apply {
-                    moveTo(w * 0.10f, h * 0.50f)
-                    quadraticBezierTo(w * 0.50f, h * 0.12f, w * 0.90f, h * 0.50f)
-                    quadraticBezierTo(w * 0.50f, h * 0.88f, w * 0.10f, h * 0.50f)
-                }
-                drawPath(eye, tint, style = stroke)
-                drawCircle(tint, radius = w * 0.14f, center = Offset(w * 0.50f, h * 0.50f), style = stroke)
-            }
-
-            PipeActionGlyph.SHARE -> {
-                // Three connected share nodes
-                val r = w * 0.12f
-                val left = Offset(w * 0.24f, h * 0.50f)
-                val topR = Offset(w * 0.74f, h * 0.22f)
-                val botR = Offset(w * 0.74f, h * 0.78f)
-                drawLine(tint, Offset(left.x + r, left.y - r * 0.4f), Offset(topR.x - r, topR.y + r * 0.4f), sw, StrokeCap.Round)
-                drawLine(tint, Offset(left.x + r, left.y + r * 0.4f), Offset(botR.x - r, botR.y - r * 0.4f), sw, StrokeCap.Round)
-                drawCircle(tint, radius = r, center = left, style = stroke)
-                drawCircle(tint, radius = r, center = topR, style = stroke)
-                drawCircle(tint, radius = r, center = botR, style = stroke)
-            }
-
-            PipeActionGlyph.OPEN_FOLDER -> {
-                // Folder silhouette with top tab
-                val folder = Path().apply {
-                    moveTo(w * 0.12f, h * 0.26f)
-                    lineTo(w * 0.40f, h * 0.26f)
-                    lineTo(w * 0.48f, h * 0.36f)
-                    lineTo(w * 0.88f, h * 0.36f)
-                    lineTo(w * 0.88f, h * 0.80f)
-                    lineTo(w * 0.12f, h * 0.80f)
-                    close()
-                }
-                drawPath(folder, tint, style = stroke)
-            }
-
-            PipeActionGlyph.COPY -> {
-                // Two overlapping pages
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.34f, h * 0.32f),
-                    size = Size(w * 0.50f, h * 0.54f),
-                    cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
-                    style = stroke,
-                )
-                val backPage = Path().apply {
-                    moveTo(w * 0.66f, h * 0.32f)
-                    lineTo(w * 0.66f, h * 0.18f)
-                    lineTo(w * 0.18f, h * 0.18f)
-                    lineTo(w * 0.18f, h * 0.70f)
-                    lineTo(w * 0.34f, h * 0.70f)
-                }
-                drawPath(backPage, tint, style = stroke)
-            }
-
-            PipeActionGlyph.CALL -> {
-                // Classic curved phone receiver
-                val handset = Path().apply {
-                    moveTo(w * 0.28f, h * 0.16f)
-                    lineTo(w * 0.40f, h * 0.32f)
-                    lineTo(w * 0.32f, h * 0.44f)
-                    quadraticBezierTo(w * 0.40f, h * 0.60f, w * 0.56f, h * 0.68f)
-                    lineTo(w * 0.68f, h * 0.60f)
-                    lineTo(w * 0.84f, h * 0.72f)
-                    lineTo(w * 0.76f, h * 0.84f)
-                    quadraticBezierTo(w * 0.46f, h * 0.86f, w * 0.28f, h * 0.66f)
-                    quadraticBezierTo(w * 0.12f, h * 0.46f, w * 0.16f, h * 0.22f)
-                    close()
-                }
-                drawPath(handset, tint, style = stroke)
-            }
-
-            PipeActionGlyph.SMS -> {
-                // Speech bubble with two message lines
-                val bubble = Path().apply {
-                    moveTo(w * 0.16f, h * 0.20f)
-                    lineTo(w * 0.84f, h * 0.20f)
-                    lineTo(w * 0.84f, h * 0.68f)
-                    lineTo(w * 0.44f, h * 0.68f)
-                    lineTo(w * 0.24f, h * 0.84f)
-                    lineTo(w * 0.24f, h * 0.68f)
-                    lineTo(w * 0.16f, h * 0.68f)
-                    close()
-                }
-                drawPath(bubble, tint, style = stroke)
-                drawLine(tint, Offset(w * 0.32f, h * 0.38f), Offset(w * 0.68f, h * 0.38f), sw, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.32f, h * 0.52f), Offset(w * 0.56f, h * 0.52f), sw, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.WHATSAPP -> {
-                // Circular chat bubble with tail + inner checkmark
-                drawCircle(tint, radius = w * 0.36f, center = Offset(w * 0.52f, h * 0.48f), style = stroke)
-                val tail = Path().apply {
-                    moveTo(w * 0.24f, h * 0.70f)
-                    lineTo(w * 0.16f, h * 0.86f)
-                    lineTo(w * 0.34f, h * 0.78f)
-                }
-                drawPath(tail, tint, style = stroke)
-                val check = Path().apply {
-                    moveTo(w * 0.36f, h * 0.48f)
-                    lineTo(w * 0.48f, h * 0.60f)
-                    lineTo(w * 0.68f, h * 0.38f)
-                }
-                drawPath(check, tint, style = stroke)
-            }
-
-            PipeActionGlyph.WHATSAPP_BIZ -> {
-                // Briefcase-chat icon for WA Business
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.14f, h * 0.30f),
-                    size = Size(w * 0.72f, h * 0.52f),
-                    cornerRadius = CornerRadius(w * 0.10f, w * 0.10f),
-                    style = stroke,
-                )
-                val handle = Path().apply {
-                    moveTo(w * 0.36f, h * 0.30f)
-                    lineTo(w * 0.36f, h * 0.18f)
-                    lineTo(w * 0.64f, h * 0.18f)
-                    lineTo(w * 0.64f, h * 0.30f)
-                }
-                drawPath(handle, tint, style = stroke)
-                drawLine(tint, Offset(w * 0.16f, h * 0.52f), Offset(w * 0.84f, h * 0.52f), sw, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.PLAY_RESUME -> {
-                // Play triangle + resume bar on right
-                val tri = Path().apply {
-                    moveTo(w * 0.20f, h * 0.20f)
-                    lineTo(w * 0.64f, h * 0.50f)
-                    lineTo(w * 0.20f, h * 0.80f)
-                    close()
-                }
-                drawPath(tri, tint, style = stroke)
-                drawLine(tint, Offset(w * 0.80f, h * 0.22f), Offset(w * 0.80f, h * 0.78f), sw, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.PLAY_START -> {
-                // Start bar on left + play triangle
-                drawLine(tint, Offset(w * 0.20f, h * 0.22f), Offset(w * 0.20f, h * 0.78f), sw, StrokeCap.Round)
-                val tri = Path().apply {
-                    moveTo(w * 0.36f, h * 0.20f)
-                    lineTo(w * 0.82f, h * 0.50f)
-                    lineTo(w * 0.36f, h * 0.80f)
-                    close()
-                }
-                drawPath(tri, tint, style = stroke)
-            }
-
-            PipeActionGlyph.APP_INFO -> {
-                // Info circle with i
-                drawCircle(tint, radius = w * 0.38f, center = Offset(w * 0.50f, h * 0.50f), style = stroke)
-                drawCircle(tint, radius = sw * 0.65f, center = Offset(w * 0.50f, h * 0.33f))
-                drawLine(tint, Offset(w * 0.50f, h * 0.46f), Offset(w * 0.50f, h * 0.68f), sw, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.UNINSTALL -> {
-                // Trash can with lid
-                drawLine(tint, Offset(w * 0.18f, h * 0.26f), Offset(w * 0.82f, h * 0.26f), sw, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.38f, h * 0.16f), Offset(w * 0.62f, h * 0.16f), sw, StrokeCap.Round)
-                val bin = Path().apply {
-                    moveTo(w * 0.26f, h * 0.26f)
-                    lineTo(w * 0.30f, h * 0.84f)
-                    lineTo(w * 0.70f, h * 0.84f)
-                    lineTo(w * 0.74f, h * 0.26f)
-                }
-                drawPath(bin, tint, style = stroke)
-                drawLine(tint, Offset(w * 0.44f, h * 0.42f), Offset(w * 0.44f, h * 0.70f), sw, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.56f, h * 0.42f), Offset(w * 0.56f, h * 0.70f), sw, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.BOOKMARK -> {
-                // Ribbon bookmark
-                val ribbon = Path().apply {
-                    moveTo(w * 0.26f, h * 0.16f)
-                    lineTo(w * 0.74f, h * 0.16f)
-                    lineTo(w * 0.74f, h * 0.84f)
-                    lineTo(w * 0.50f, h * 0.66f)
-                    lineTo(w * 0.26f, h * 0.84f)
-                    close()
-                }
-                drawPath(ribbon, tint, style = stroke)
-            }
-
-            PipeActionGlyph.EDIT -> {
-                // Diagonal pencil
-                val pencil = Path().apply {
-                    moveTo(w * 0.64f, h * 0.16f)
-                    lineTo(w * 0.84f, h * 0.36f)
-                    lineTo(w * 0.36f, h * 0.84f)
-                    lineTo(w * 0.16f, h * 0.84f)
-                    lineTo(w * 0.16f, h * 0.64f)
-                    close()
-                }
-                drawPath(pencil, tint, style = stroke)
-                drawLine(tint, Offset(w * 0.54f, h * 0.26f), Offset(w * 0.74f, h * 0.46f), sw, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.ALIAS -> {
-                // Tag outline with punch hole
-                val tag = Path().apply {
-                    moveTo(w * 0.16f, h * 0.16f)
-                    lineTo(w * 0.50f, h * 0.16f)
-                    lineTo(w * 0.86f, h * 0.52f)
-                    lineTo(w * 0.52f, h * 0.86f)
-                    lineTo(w * 0.16f, h * 0.50f)
-                    close()
-                }
-                drawPath(tag, tint, style = stroke)
-                drawCircle(tint, radius = sw * 0.7f, center = Offset(w * 0.34f, h * 0.34f))
-            }
-
-            PipeActionGlyph.HIDE_ITEM -> {
-                // Eye with diagonal slash (hide from results)
-                val eye = Path().apply {
-                    moveTo(w * 0.12f, h * 0.50f)
-                    quadraticBezierTo(w * 0.50f, h * 0.16f, w * 0.88f, h * 0.50f)
-                    quadraticBezierTo(w * 0.50f, h * 0.84f, w * 0.12f, h * 0.50f)
-                }
-                drawPath(eye, tint, style = stroke)
-                drawLine(tint, Offset(w * 0.18f, h * 0.82f), Offset(w * 0.82f, h * 0.18f), sw * 1.15f, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.EXCLUDE_FOLDER -> {
-                // Folder with minus / block bar inside
-                val folder = Path().apply {
-                    moveTo(w * 0.12f, h * 0.24f)
-                    lineTo(w * 0.38f, h * 0.24f)
-                    lineTo(w * 0.46f, h * 0.34f)
-                    lineTo(w * 0.88f, h * 0.34f)
-                    lineTo(w * 0.88f, h * 0.80f)
-                    lineTo(w * 0.12f, h * 0.80f)
-                    close()
-                }
-                drawPath(folder, tint, style = stroke)
-                drawLine(tint, Offset(w * 0.34f, h * 0.58f), Offset(w * 0.66f, h * 0.58f), sw * 1.15f, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.EXCLUDE_EXT -> {
-                // File page with X mark (ignore file type)
-                val page = Path().apply {
-                    moveTo(w * 0.22f, h * 0.14f)
-                    lineTo(w * 0.58f, h * 0.14f)
-                    lineTo(w * 0.78f, h * 0.34f)
-                    lineTo(w * 0.78f, h * 0.86f)
-                    lineTo(w * 0.22f, h * 0.86f)
-                    close()
-                }
-                drawPath(page, tint, style = stroke)
-                drawLine(tint, Offset(w * 0.38f, h * 0.48f), Offset(w * 0.62f, h * 0.72f), sw, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.62f, h * 0.48f), Offset(w * 0.38f, h * 0.72f), sw, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.DELETE -> {
-                // Circle with X (remove entry)
-                drawCircle(tint, radius = w * 0.38f, center = Offset(w * 0.50f, h * 0.50f), style = stroke)
-                drawLine(tint, Offset(w * 0.35f, h * 0.35f), Offset(w * 0.65f, h * 0.65f), sw, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.65f, h * 0.35f), Offset(w * 0.35f, h * 0.65f), sw, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.QUICK_ADD -> {
-                // Rounded square with + inside
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.16f, h * 0.16f),
-                    size = Size(w * 0.68f, h * 0.68f),
-                    cornerRadius = CornerRadius(w * 0.16f, w * 0.16f),
-                    style = stroke,
-                )
-                drawLine(tint, Offset(w * 0.50f, h * 0.32f), Offset(w * 0.50f, h * 0.68f), sw, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.32f, h * 0.50f), Offset(w * 0.68f, h * 0.50f), sw, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.OPEN_APP -> {
-                // 2x2 grid of rounded squares (Main Pipe App / Library)
-                val cell = w * 0.28f
-                val cr = CornerRadius(w * 0.06f, w * 0.06f)
-                drawRoundRect(tint, Offset(w * 0.16f, h * 0.16f), Size(cell, cell), cr, style = stroke)
-                drawRoundRect(tint, Offset(w * 0.56f, h * 0.16f), Size(cell, cell), cr, style = stroke)
-                drawRoundRect(tint, Offset(w * 0.16f, h * 0.56f), Size(cell, cell), cr, style = stroke)
-                drawRoundRect(tint, Offset(w * 0.56f, h * 0.56f), Size(cell, cell), cr, style = stroke)
-            }
-
-            PipeActionGlyph.CALCULATOR -> {
-                // Calculator outline with display bar & keypad dots
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.20f, h * 0.12f),
-                    size = Size(w * 0.60f, h * 0.76f),
-                    cornerRadius = CornerRadius(w * 0.10f, w * 0.10f),
-                    style = stroke,
-                )
-                drawLine(tint, Offset(w * 0.32f, h * 0.32f), Offset(w * 0.68f, h * 0.32f), sw, StrokeCap.Round)
-                val dotR = sw * 0.65f
-                drawCircle(tint, dotR, Offset(w * 0.38f, h * 0.52f))
-                drawCircle(tint, dotR, Offset(w * 0.62f, h * 0.52f))
-                drawCircle(tint, dotR, Offset(w * 0.38f, h * 0.70f))
-                drawCircle(tint, dotR, Offset(w * 0.62f, h * 0.70f))
-            }
-
-            PipeActionGlyph.CLOCK -> {
-                // Clock face with hands
-                drawCircle(tint, radius = w * 0.38f, center = Offset(w * 0.50f, h * 0.50f), style = stroke)
-                drawLine(tint, Offset(w * 0.50f, h * 0.50f), Offset(w * 0.50f, h * 0.28f), sw, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.50f, h * 0.50f), Offset(w * 0.66f, h * 0.56f), sw, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.SETTINGS -> {
-                // Crisp terminal 3-track slider bars (unmistakable settings icon)
-                drawLine(tint, Offset(w * 0.14f, h * 0.26f), Offset(w * 0.86f, h * 0.26f), sw, StrokeCap.Round)
-                drawCircle(tint, radius = w * 0.095f, center = Offset(w * 0.36f, h * 0.26f), style = stroke)
-                drawLine(tint, Offset(w * 0.14f, h * 0.50f), Offset(w * 0.86f, h * 0.50f), sw, StrokeCap.Round)
-                drawCircle(tint, radius = w * 0.095f, center = Offset(w * 0.68f, h * 0.50f), style = stroke)
-                drawLine(tint, Offset(w * 0.14f, h * 0.74f), Offset(w * 0.86f, h * 0.74f), sw, StrokeCap.Round)
-                drawCircle(tint, radius = w * 0.095f, center = Offset(w * 0.44f, h * 0.74f), style = stroke)
-            }
-
-            PipeActionGlyph.APP -> {
-                // Terminal window / app frame with top titlebar + prompt dot
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.14f, h * 0.18f),
-                    size = Size(w * 0.72f, h * 0.64f),
-                    cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
-                    style = stroke,
-                )
-                drawLine(tint, Offset(w * 0.16f, h * 0.36f), Offset(w * 0.84f, h * 0.36f), sw, StrokeCap.Round)
-                val chevron = Path().apply {
-                    moveTo(w * 0.32f, h * 0.52f)
-                    lineTo(w * 0.44f, h * 0.60f)
-                    lineTo(w * 0.32f, h * 0.68f)
-                }
-                drawPath(chevron, tint, style = stroke)
-                drawLine(tint, Offset(w * 0.52f, h * 0.68f), Offset(w * 0.68f, h * 0.68f), sw, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.SHORTCUT -> {
-                // Crisp lightning bolt (instant app shortcut)
-                val bolt = Path().apply {
-                    moveTo(w * 0.56f, h * 0.12f)
-                    lineTo(w * 0.24f, h * 0.54f)
-                    lineTo(w * 0.50f, h * 0.54f)
-                    lineTo(w * 0.44f, h * 0.88f)
-                    lineTo(w * 0.76f, h * 0.46f)
-                    lineTo(w * 0.50f, h * 0.46f)
-                    close()
-                }
-                drawPath(bolt, tint, style = stroke)
-            }
-
-            PipeActionGlyph.DICTIONARY -> {
-                // Open book silhouette (offline dictionary)
-                val book = Path().apply {
-                    moveTo(w * 0.50f, h * 0.26f)
-                    lineTo(w * 0.16f, h * 0.20f)
-                    lineTo(w * 0.16f, h * 0.78f)
-                    lineTo(w * 0.50f, h * 0.84f)
-                    lineTo(w * 0.84f, h * 0.78f)
-                    lineTo(w * 0.84f, h * 0.20f)
-                    close()
-                }
-                drawPath(book, tint, style = stroke)
-                drawLine(tint, Offset(w * 0.50f, h * 0.26f), Offset(w * 0.50f, h * 0.84f), sw, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.CLIPBOARD -> {
-                // Clipboard board + top clip
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.20f, h * 0.22f),
-                    size = Size(w * 0.60f, h * 0.66f),
-                    cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
-                    style = stroke,
-                )
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.36f, h * 0.12f),
-                    size = Size(w * 0.28f, h * 0.16f),
-                    cornerRadius = CornerRadius(w * 0.05f, w * 0.05f),
-                    style = stroke,
-                )
-                drawLine(tint, Offset(w * 0.34f, h * 0.48f), Offset(w * 0.66f, h * 0.48f), sw, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.34f, h * 0.64f), Offset(w * 0.56f, h * 0.64f), sw, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.HISTORY -> {
-                // Counter-clockwise arc with arrowhead + clock hand
-                drawArc(
-                    color = tint,
-                    startAngle = -140f,
-                    sweepAngle = 290f,
-                    useCenter = false,
-                    topLeft = Offset(w * 0.16f, h * 0.16f),
-                    size = Size(w * 0.68f, h * 0.68f),
-                    style = stroke,
-                )
-                val arrow = Path().apply {
-                    moveTo(w * 0.14f, h * 0.20f)
-                    lineTo(w * 0.18f, h * 0.38f)
-                    lineTo(w * 0.36f, h * 0.34f)
-                }
-                drawPath(arrow, tint, style = stroke)
-                drawLine(tint, Offset(w * 0.50f, h * 0.50f), Offset(w * 0.50f, h * 0.32f), sw, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.50f, h * 0.50f), Offset(w * 0.64f, h * 0.56f), sw, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.SEARCH_PIPE -> {
-                // Signature Pipe `>|` glyph (matching the app icon!)
-                val chevron = Path().apply {
-                    moveTo(w * 0.18f, h * 0.24f)
-                    lineTo(w * 0.54f, h * 0.50f)
-                    lineTo(w * 0.18f, h * 0.76f)
-                }
-                drawPath(chevron, tint, style = stroke)
-                drawLine(tint, Offset(w * 0.76f, h * 0.20f), Offset(w * 0.76f, h * 0.80f), sw * 1.15f, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.LINK -> {
-                // Diagonal chain link
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.14f, h * 0.36f),
-                    size = Size(w * 0.38f, h * 0.28f),
-                    cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
-                    style = stroke,
-                )
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.48f, h * 0.36f),
-                    size = Size(w * 0.38f, h * 0.28f),
-                    cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
-                    style = stroke,
-                )
-                drawLine(tint, Offset(w * 0.38f, h * 0.50f), Offset(w * 0.62f, h * 0.50f), sw, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.FLOCCUS -> {
-                // Synced bookmark (ribbon + small corner star/dot)
-                val ribbon = Path().apply {
-                    moveTo(w * 0.22f, h * 0.16f)
-                    lineTo(w * 0.68f, h * 0.16f)
-                    lineTo(w * 0.68f, h * 0.82f)
-                    lineTo(w * 0.45f, h * 0.66f)
-                    lineTo(w * 0.22f, h * 0.82f)
-                    close()
-                }
-                drawPath(ribbon, tint, style = stroke)
-                drawCircle(tint, radius = w * 0.10f, center = Offset(w * 0.78f, h * 0.28f), style = stroke)
-            }
-
-            PipeActionGlyph.REMOVE -> {
-                // Rounded square with minus `-`
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.16f, h * 0.16f),
-                    size = Size(w * 0.68f, h * 0.68f),
-                    cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
-                    style = stroke,
-                )
-                drawLine(tint, Offset(w * 0.32f, h * 0.50f), Offset(w * 0.68f, h * 0.50f), sw, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.CLEAR -> {
-                // Crisp terminal cross `x`
-                drawLine(tint, Offset(w * 0.26f, h * 0.26f), Offset(w * 0.74f, h * 0.74f), sw, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.74f, h * 0.26f), Offset(w * 0.26f, h * 0.74f), sw, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.SYS_ADB -> {
-                // Terminal prompt `>_` (Developer Options / Wireless & USB ADB)
-                val chevron = Path().apply {
-                    moveTo(w * 0.16f, h * 0.28f)
-                    lineTo(w * 0.46f, h * 0.50f)
-                    lineTo(w * 0.16f, h * 0.72f)
-                }
-                drawPath(chevron, tint, style = stroke)
-                drawLine(tint, Offset(w * 0.54f, h * 0.72f), Offset(w * 0.86f, h * 0.72f), sw, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.SYS_WIFI -> {
-                // Concentric signal arcs + anchor dot (Wi-Fi / Hotspot / DNS / VPN / NFC)
-                drawArc(tint, -140f, 100f, false, Offset(w * 0.12f, h * 0.20f), Size(w * 0.76f, h * 0.76f), style = stroke)
-                drawArc(tint, -135f, 90f, false, Offset(w * 0.26f, h * 0.36f), Size(w * 0.48f, h * 0.48f), style = stroke)
-                drawCircle(tint, radius = sw * 0.9f, center = Offset(w * 0.50f, h * 0.76f))
-            }
-
-            PipeActionGlyph.SYS_BLUETOOTH -> {
-                // Crisp geometric Bluetooth rune
-                val bt = Path().apply {
-                    moveTo(w * 0.28f, h * 0.32f)
-                    lineTo(w * 0.72f, h * 0.68f)
-                    lineTo(w * 0.50f, h * 0.86f)
-                    lineTo(w * 0.50f, h * 0.14f)
-                    lineTo(w * 0.72f, h * 0.32f)
-                    lineTo(w * 0.28f, h * 0.68f)
-                }
-                drawPath(bt, tint, style = stroke)
-            }
-
-            PipeActionGlyph.SYS_BATTERY -> {
-                // Horizontal battery cell with terminal nub & charge bar
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.12f, h * 0.28f),
-                    size = Size(w * 0.68f, h * 0.44f),
-                    cornerRadius = CornerRadius(w * 0.06f, w * 0.06f),
-                    style = stroke,
-                )
-                drawLine(tint, Offset(w * 0.86f, h * 0.40f), Offset(w * 0.86f, h * 0.60f), sw * 1.25f, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.26f, h * 0.42f), Offset(w * 0.26f, h * 0.58f), sw * 1.1f, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.42f, h * 0.42f), Offset(w * 0.42f, h * 0.58f), sw * 1.1f, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.SYS_DISPLAY -> {
-                // Half-shaded contrast circle (Display / Dark Mode / Brightness)
-                drawCircle(tint, radius = w * 0.36f, center = Offset(w * 0.50f, h * 0.50f), style = stroke)
-                drawLine(tint, Offset(w * 0.50f, h * 0.16f), Offset(w * 0.50f, h * 0.84f), sw, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.50f, h * 0.36f), Offset(w * 0.74f, h * 0.36f), sw, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.50f, h * 0.50f), Offset(w * 0.80f, h * 0.50f), sw, StrokeCap.Round)
-                drawLine(tint, Offset(w * 0.50f, h * 0.64f), Offset(w * 0.74f, h * 0.64f), sw, StrokeCap.Round)
-            }
-
-            PipeActionGlyph.SYS_SOUND -> {
-                // Speaker cone + sound wave arc (Sound / Volume / DND)
-                val cone = Path().apply {
-                    moveTo(w * 0.16f, h * 0.40f)
-                    lineTo(w * 0.32f, h * 0.40f)
-                    lineTo(w * 0.54f, h * 0.22f)
-                    lineTo(w * 0.54f, h * 0.78f)
-                    lineTo(w * 0.32f, h * 0.60f)
-                    lineTo(w * 0.16f, h * 0.60f)
-                    close()
-                }
-                drawPath(cone, tint, style = stroke)
-                drawArc(tint, -45f, 90f, false, Offset(w * 0.54f, h * 0.32f), Size(w * 0.22f, h * 0.36f), style = stroke)
-                drawArc(tint, -50f, 100f, false, Offset(w * 0.58f, h * 0.22f), Size(w * 0.30f, h * 0.56f), style = stroke)
-            }
-
-            PipeActionGlyph.SYS_STORAGE -> {
-                // Drive / disk enclosure with activity LED
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.14f, h * 0.22f),
-                    size = Size(w * 0.72f, h * 0.56f),
-                    cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
-                    style = stroke,
-                )
-                drawLine(tint, Offset(w * 0.16f, h * 0.56f), Offset(w * 0.84f, h * 0.56f), sw, StrokeCap.Round)
-                drawCircle(tint, radius = sw * 0.75f, center = Offset(w * 0.68f, h * 0.67f))
-            }
-
-            PipeActionGlyph.SYS_SECURITY -> {
-                // Padlock (Security / Privacy / Permissions)
-                drawRoundRect(
-                    color = tint,
-                    topLeft = Offset(w * 0.22f, h * 0.46f),
-                    size = Size(w * 0.56f, h * 0.40f),
-                    cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
-                    style = stroke,
-                )
-                drawArc(tint, 180f, 180f, false, Offset(w * 0.32f, h * 0.16f), Size(w * 0.36f, h * 0.44f), style = stroke)
-                drawCircle(tint, radius = sw * 0.75f, center = Offset(w * 0.50f, h * 0.66f))
-            }
-
-            PipeActionGlyph.SYS_NOTIF -> {
-                // Notification bell
-                val bell = Path().apply {
-                    moveTo(w * 0.24f, h * 0.68f)
-                    lineTo(w * 0.28f, h * 0.42f)
-                    quadraticBezierTo(w * 0.30f, h * 0.18f, w * 0.50f, h * 0.18f)
-                    quadraticBezierTo(w * 0.70f, h * 0.18f, w * 0.72f, h * 0.42f)
-                    lineTo(w * 0.76f, h * 0.68f)
-                    close()
-                }
-                drawPath(bell, tint, style = stroke)
-                drawLine(tint, Offset(w * 0.18f, h * 0.68f), Offset(w * 0.82f, h * 0.68f), sw, StrokeCap.Round)
-                drawArc(tint, 0f, 180f, false, Offset(w * 0.41f, h * 0.70f), Size(w * 0.18f, h * 0.14f), style = stroke)
-            }
-        }
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        NerdIcon(glyph = glyph.nerdChar, tint = tint, size = iconSize)
     }
 }
+
 
 /**
  * Pure mapping from any [SystemSettingShortcut] (curated or dynamically discovered) to a crisp
@@ -826,7 +211,7 @@ fun glyphForScopeMode(mode: PromptIntentMode): PipeActionGlyph = when (mode) {
     PromptIntentMode.DIRECT_NUMBER_ONLY -> PipeActionGlyph.WHATSAPP
     PromptIntentMode.BOOKMARKS_ONLY -> PipeActionGlyph.BOOKMARK
     PromptIntentMode.FLOCCUS_ONLY -> PipeActionGlyph.FLOCCUS
-    PromptIntentMode.YOUTUBE_HISTORY_ONLY -> PipeActionGlyph.PLAY_RESUME
+    PromptIntentMode.YOUTUBE_HISTORY_ONLY -> PipeActionGlyph.YOUTUBE
     PromptIntentMode.DICTIONARY_ONLY -> PipeActionGlyph.DICTIONARY
     PromptIntentMode.CLIPBOARD_ONLY -> PipeActionGlyph.CLIPBOARD
     PromptIntentMode.SYSTEM_SETTINGS_ONLY -> PipeActionGlyph.SETTINGS
@@ -883,6 +268,7 @@ fun AsciiBracketIconButton(
     modifier: Modifier = Modifier,
     primary: Boolean = false,
     dimmed: Boolean = false,
+    bracketed: Boolean = true,
     tintOverride: Color? = null,
 ) {
     val c = LocalAscii.current
@@ -900,7 +286,7 @@ fun AsciiBracketIconButton(
     Box(
         modifier = modifier
             .heightIn(min = 36.dp)
-            .widthIn(min = 32.dp)
+            .widthIn(min = if (bracketed) 32.dp else 28.dp)
             .clip(RoundedCornerShape(3.dp))
             .background(bgColor)
             .clickable(
@@ -920,23 +306,27 @@ fun AsciiBracketIconButton(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            AsciiText(
-                text = "[",
-                style = AsciiType.body,
-                color = effectiveInk,
-                softWrap = false,
-            )
-            PipeActionIcon(
-                glyph = glyph,
+            if (bracketed) {
+                AsciiText(
+                    text = "[",
+                    style = AsciiType.body,
+                    color = effectiveInk,
+                    softWrap = false,
+                )
+            }
+            NerdIcon(
+                glyph = glyph.nerdChar,
                 tint = effectiveInk,
-                modifier = Modifier.size(12.dp),
+                size = 14.sp,
             )
-            AsciiText(
-                text = "]",
-                style = AsciiType.body,
-                color = effectiveInk,
-                softWrap = false,
-            )
+            if (bracketed) {
+                AsciiText(
+                    text = "]",
+                    style = AsciiType.body,
+                    color = effectiveInk,
+                    softWrap = false,
+                )
+            }
         }
     }
 }
@@ -965,10 +355,10 @@ fun AsciiCategoryIconBadge(
             .border(1.dp, tint.copy(alpha = 0.65f)),
         contentAlignment = Alignment.Center,
     ) {
-        PipeActionIcon(
-            glyph = glyph,
+        NerdIcon(
+            glyph = glyph.nerdChar,
             tint = tint,
-            modifier = Modifier.size(15.dp),
+            size = 17.sp,
         )
     }
 }
@@ -2079,11 +1469,11 @@ fun OverlayActionsPanel(
 
                     val iconColor = when (act.tone) {
                         OverlayActionTone.PRIMARY -> c.accent
-                        OverlayActionTone.ACCENT -> c.cyan
                         OverlayActionTone.GOOD -> c.green
                         OverlayActionTone.WARN -> c.orange
                         OverlayActionTone.DANGER -> c.red
-                        OverlayActionTone.NORMAL -> c.purple
+                        OverlayActionTone.ACCENT,
+                        OverlayActionTone.NORMAL -> c.cyan
                     }
                     val titleColor = when (act.tone) {
                         OverlayActionTone.DANGER -> c.red
@@ -2092,7 +1482,7 @@ fun OverlayActionsPanel(
                     }
                     val src = remember { MutableInteractionSource() }
                     val pressed by src.collectIsPressedAsState()
-                    val rowShape = RoundedCornerShape(8.dp)
+                    val rowShape = RoundedCornerShape(6.dp)
                     val rowBg = if (pressed || isTop) glassSurface else Color.Transparent
 
                     Row(
@@ -2101,6 +1491,15 @@ fun OverlayActionsPanel(
                             .heightIn(min = 42.dp)
                             .clip(rowShape)
                             .background(rowBg, rowShape)
+                            .drawBehind {
+                                if (isTop) {
+                                    drawRect(
+                                        color = c.accent,
+                                        topLeft = Offset.Zero,
+                                        size = Size(2.5.dp.toPx(), size.height),
+                                    )
+                                }
+                            }
                             .clickable(
                                 interactionSource = src,
                                 indication = null,
@@ -2110,21 +1509,17 @@ fun OverlayActionsPanel(
                                     act.onInvoke()
                                 },
                             )
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                            .padding(start = 10.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Box(
-                            modifier = Modifier
-                                .size(22.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(iconColor.copy(alpha = 0.12f))
-                                .border(0.75.dp, iconColor.copy(alpha = 0.45f), RoundedCornerShape(3.dp)),
+                            modifier = Modifier.width(22.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            PipeActionIcon(
-                                glyph = act.glyph,
+                            NerdIcon(
+                                glyph = act.glyph.nerdChar,
                                 tint = iconColor,
-                                modifier = Modifier.size(12.5.dp),
+                                size = 16.sp,
                             )
                         }
                         Spacer(Modifier.width(8.dp))

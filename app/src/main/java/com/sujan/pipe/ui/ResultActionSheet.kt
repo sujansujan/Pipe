@@ -40,6 +40,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -74,6 +75,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.platform.LocalContext
 import com.sujan.pipe.data.ExternalTextMode
@@ -121,6 +123,9 @@ import com.sujan.pipe.ui.ascii.CellBitmapImage
 import com.sujan.pipe.ui.ascii.CellGrid
 import com.sujan.pipe.ui.ascii.LocalGridMetrics
 import com.sujan.pipe.ui.ascii.LocalAscii
+import com.sujan.pipe.ui.ascii.NerdGlyph
+import com.sujan.pipe.ui.ascii.NerdIcon
+import com.sujan.pipe.ui.ascii.inferButtonIconSpec
 import com.sujan.pipe.ui.ascii.PaletteChoice
 import com.sujan.pipe.ui.ascii.PipeTheme
 import com.sujan.pipe.ui.ascii.ThemeMode
@@ -152,28 +157,51 @@ fun AsciiSheetActionRow(
         isPrimary -> c.accent
         else -> c.fg
     }
-    val ptr = if (isPrimary) ">" else " "
+    val iconInk = when {
+        pressed -> c.bg
+        isDestructive -> c.error
+        isPrimary -> c.accent
+        else -> c.cyan
+    }
+    val glyph = remember(tag, label) {
+        inferButtonIconSpec(tag).leadingIcon
+            ?: inferButtonIconSpec(label).leadingIcon
+            ?: NerdGlyph.OPEN
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 42.dp)
-            .background(if (pressed) ink else Color.Transparent)
+            .background(if (pressed) ink else if (isPrimary) c.surface else Color.Transparent)
+            .drawBehind {
+                if (isPrimary && !pressed) {
+                    drawRect(
+                        color = c.accent,
+                        topLeft = Offset.Zero,
+                        size = Size(2.5.dp.toPx(), size.height),
+                    )
+                }
+            }
             .clickable(
                 interactionSource = src,
                 indication = null,
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .padding(start = 10.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AsciiText(
-            text = "$ptr [${tag.take(6)}]".padEnd(11, ' '),
-            style = AsciiType.title,
-            color = if (pressed) c.bg else ink,
-            maxLines = 1,
-            softWrap = false,
-        )
+        Box(
+            modifier = Modifier.width(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            NerdIcon(
+                glyph = glyph,
+                tint = iconInk,
+                size = 16.sp,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
         AsciiText(
             text = label,
             style = if (isPrimary) AsciiType.title else AsciiType.body,

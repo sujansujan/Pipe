@@ -19,6 +19,8 @@ import com.sujan.pipe.model.PrefixConfig
 import com.sujan.pipe.model.SystemSettingShortcut
 import com.sujan.pipe.domain.PromptIntentMode
 import com.sujan.pipe.ui.PipeActionGlyph
+import com.sujan.pipe.ui.ascii.NerdGlyph
+import com.sujan.pipe.ui.ascii.inferButtonIconSpec
 import com.sujan.pipe.ui.compactScopeLabel
 import com.sujan.pipe.ui.extractFileExtensionForExclude
 import com.sujan.pipe.ui.glyphForSystemSetting
@@ -369,5 +371,36 @@ class IncrementalFileIndexTest {
         assertEquals("f", compactScopeLabel(PromptIntentMode.FILES_ONLY, p))
         assertEquals("set", compactScopeLabel(PromptIntentMode.SYSTEM_SETTINGS_ONLY, p))
         assertEquals("yth", compactScopeLabel(PromptIntentMode.YOUTUBE_HISTORY_ONLY, p))
+    }
+
+    @Test
+    fun `inferButtonIconSpec maps Nerd Font outline glyphs and strips redundant ASCII symbols`() {
+        val back = inferButtonIconSpec("< back")
+        assertEquals(NerdGlyph.BACK, back.leadingIcon)
+        assertEquals("back", back.displayText)
+
+        val addPipe = inferButtonIconSpec("+ add pipe")
+        assertEquals(NerdGlyph.QUICK_ADD, addPipe.leadingIcon)
+        assertEquals("add pipe", addPipe.displayText)
+
+        val pickFolder = inferButtonIconSpec("+ pick specific folder (exact path)")
+        assertEquals(NerdGlyph.PICK_FOLDER, pickFolder.leadingIcon)
+        assertEquals("pick specific folder (exact path)", pickFolder.displayText)
+
+        val chipRemove = inferButtonIconSpec("*.dat x")
+        assertNull(chipRemove.leadingIcon)
+        assertEquals(NerdGlyph.CLEAR, chipRemove.trailingIcon)
+        assertEquals("*.dat", chipRemove.displayText)
+
+        val iconOnlyX = inferButtonIconSpec("x")
+        assertEquals(NerdGlyph.CLEAR, iconOnlyX.leadingIcon)
+        assertEquals("", iconOnlyX.displayText)
+
+        val grantStorage = inferButtonIconSpec("! grant storage")
+        assertEquals(NerdGlyph.SYS_STORAGE, grantStorage.leadingIcon)
+        assertEquals("grant storage", grantStorage.displayText)
+
+        // Every PipeActionGlyph maps to a non-blank Nerd Font codepoint
+        assertTrue(PipeActionGlyph.entries.all { it.nerdChar.isNotBlank() })
     }
 }

@@ -591,6 +591,7 @@ fun AsciiRaycastRow(
                     spokenLabel = "more actions for $titleText",
                     primary = isTop,
                     dimmed = !isTop,
+                    bracketed = isTop,
                 )
             } else {
                 AsciiBracketIconButton(
@@ -599,6 +600,7 @@ fun AsciiRaycastRow(
                     spokenLabel = "run $titleText",
                     primary = isTop,
                     dimmed = !isTop,
+                    bracketed = isTop,
                 )
             }
         }
