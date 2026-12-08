@@ -213,6 +213,13 @@ object QueryRouter {
             return ParsedPromptCommand(PromptIntentMode.TIMER_ALARM_ONLY, remainder, isAlarmCommand = true)
         }
 
+        // Natural-language Google Calendar Event Entry (`cal <text>`, `ev <text>`, `event <text>`)
+        if ((firstLower == "cal" || firstLower == "ev" || firstLower == "event") &&
+            (hasSpaceAfterFirst || trimmed.equals("cal", ignoreCase = true))
+        ) {
+            return ParsedPromptCommand(PromptIntentMode.CALENDAR_ONLY, remainder)
+        }
+
         // Feature #3: Direct WhatsApp (`wa <num>`) & WhatsApp Business (`wab <num>`) for unsaved numbers (or saved contacts)
         if ((firstLower == "wa" || firstLower == "whatsapp") && hasSpaceAfterFirst) {
             val parsedPhone = parseDirectPhoneInput(remainder)
@@ -776,6 +783,36 @@ object QueryRouter {
                 out.take(MAX_PALETTE_RESULTS)
             }
 
+            PromptIntentMode.CALENDAR_ONLY -> {
+                val q = cmd.filterQuery.trim()
+                if (q.isEmpty()) {
+                    val sample = CalendarEventParser.parse("New event")!!
+                    listOf(
+                        PaletteItem.CalendarEventAction(
+                            event = sample.copy(
+                                title = "New Calendar Event",
+                                formattedWhen = "type e.g. \"book club tomorrow at 9 am @ cafe\"",
+                            ),
+                            isHintPlaceholder = true,
+                            usageKey = "cal:new",
+                            rankScore = 99_000,
+                        )
+                    )
+                } else {
+                    val parsed = CalendarEventParser.parse(q)
+                    if (parsed != null) {
+                        listOf(
+                            PaletteItem.CalendarEventAction(
+                                event = parsed,
+                                rankScore = 99_500,
+                            )
+                        )
+                    } else {
+                        emptyList()
+                    }
+                }
+            }
+
             PromptIntentMode.CONTACTS_ONLY -> {
                 val q = cmd.filterQuery.trim()
                 contacts.mapNotNull { c ->
@@ -1210,6 +1247,19 @@ object QueryRouter {
                                 rankScore = 97_500,
                             )
                         )
+                    }
+
+                    // Feature #3c: Smart natural-language calendar event auto-detection in ALL mode
+                    if (directUrl == null && directPhone == null) {
+                        val parsedEvent = CalendarEventParser.detectNaturalEventInAllMode(q)
+                        if (parsedEvent != null) {
+                            pool.add(
+                                PaletteItem.CalendarEventAction(
+                                    event = parsedEvent,
+                                    rankScore = 97_200,
+                                )
+                            )
+                        }
                     }
 
                     // Feature #1: Surface matching Android System Settings & Pipe Settings shortcuts (or custom alias match)

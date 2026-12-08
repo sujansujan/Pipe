@@ -80,6 +80,7 @@ import com.sujan.pipe.data.ExternalTextMode
 import com.sujan.pipe.domain.CalcTapeEntry
 import com.sujan.pipe.domain.DirectNumberPrimaryMode
 import com.sujan.pipe.domain.FuzzyMatcher
+import com.sujan.pipe.domain.ParsedCalendarEvent
 import com.sujan.pipe.domain.PipeCalculator
 import com.sujan.pipe.domain.PromptIntentMode
 import com.sujan.pipe.domain.QueryRouter
@@ -153,6 +154,7 @@ internal fun PipePromptScreen(
     onRemoveUniversalAlias: (String) -> Unit = {},
     onExecuteDirectNumber: (com.sujan.pipe.domain.PaletteItem.DirectNumberAction, DirectNumberPrimaryMode) -> Unit,
     onExecuteTimerAlarm: (com.sujan.pipe.domain.PaletteItem.TimerAlarmAction, Boolean) -> Unit,
+    onInsertCalendarEvent: (ParsedCalendarEvent, Boolean) -> Unit = { _, _ -> },
     onSelectDictionaryItem: (com.sujan.pipe.domain.PaletteItem.DictionaryAction) -> Unit,
     onOpenYouTubeWatch: (YouTubeWatchEntry, Boolean) -> Unit,
     onSetupYouTubeHistoryClick: () -> Unit,
@@ -227,6 +229,7 @@ internal fun PipePromptScreen(
             is com.sujan.pipe.domain.PaletteItem.AppShortcutAction -> onLaunchAppShortcut(item.shortcut)
             is com.sujan.pipe.domain.PaletteItem.DirectNumberAction -> onExecuteDirectNumber(item, item.primaryMode)
             is com.sujan.pipe.domain.PaletteItem.TimerAlarmAction -> onExecuteTimerAlarm(item, true)
+            is com.sujan.pipe.domain.PaletteItem.CalendarEventAction -> onInsertCalendarEvent(item.event, true)
             is com.sujan.pipe.domain.PaletteItem.DictionaryAction -> onSelectDictionaryItem(item)
             is com.sujan.pipe.domain.PaletteItem.ClipboardAction -> onExecuteClipboardAction(item)
             is com.sujan.pipe.domain.PaletteItem.EngineAction -> onSubmitEngineAction(item)
@@ -450,6 +453,7 @@ internal fun PipePromptScreen(
             onWhatsAppBusinessContact = onWhatsAppBusinessContact,
             onExecuteDirectNumber = onExecuteDirectNumber,
             onExecuteTimerAlarm = onExecuteTimerAlarm,
+            onInsertCalendarEvent = onInsertCalendarEvent,
             onScopeIntoFolder = { alias ->
                 onAliasPillClick(alias)
                 runCatching { focusRequester.requestFocus() }

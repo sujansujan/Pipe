@@ -33,8 +33,12 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -50,12 +54,14 @@ import androidx.core.view.WindowCompat
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +70,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -79,6 +88,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.sujan.pipe.data.DeviceIntegrationManager
 import com.sujan.pipe.data.FloccusBookmarkManager
 import com.sujan.pipe.data.OfflineDictionaryManager
@@ -88,6 +98,7 @@ import com.sujan.pipe.service.YouTubeWatchListenerService
 import com.sujan.pipe.domain.ClipActionKind
 import com.sujan.pipe.domain.DirectNumberPrimaryMode
 import com.sujan.pipe.domain.PaletteItem
+import com.sujan.pipe.domain.ParsedCalendarEvent
 import com.sujan.pipe.domain.PromptIntentMode
 import com.sujan.pipe.domain.QueryRouter
 import com.sujan.pipe.domain.QuickAddKind
@@ -130,12 +141,20 @@ import com.sujan.pipe.ui.ascii.AsciiText
 import com.sujan.pipe.ui.ascii.AsciiTextField
 import com.sujan.pipe.ui.ascii.AsciiType
 import com.sujan.pipe.ui.ascii.LocalAscii
+import com.sujan.pipe.ui.ascii.NerdGlyph
+import com.sujan.pipe.ui.ascii.NerdIcon
 import com.sujan.pipe.ui.ascii.PipeTheme
 import com.sujan.pipe.ui.ascii.ThemeMode
 import com.sujan.pipe.ui.buildFzfHighlightedText
 import com.sujan.pipe.ui.extractAliasTargetInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+private sealed interface OverlayUndoAction {
+    data class UnhideItem(val key: String, val label: String) : OverlayUndoAction
+    data class RestoreFolder(val exactPath: String, val label: String) : OverlayUndoAction
+    data class RestoreExtension(val ext: String) : OverlayUndoAction
+}
 
 @Composable
 internal fun SleekRaycastOverlay(
@@ -188,8 +207,11 @@ internal fun SleekRaycastOverlay(
     onRecordUsage: (String) -> Map<String, Int>,
     onSaveUniversalAliases: (List<UniversalAlias>) -> Unit = {},
     onHideItemKey: (String) -> Set<String> = { emptySet() },
+    onUnhideItemKey: (String) -> Set<String> = { emptySet() },
     onExcludeFolderPath: suspend (String) -> List<LocalFileItem> = { emptyList() },
+    onRemoveExcludedFolderPath: suspend (String) -> List<LocalFileItem> = { emptyList() },
     onExcludeFileExtension: suspend (String) -> List<LocalFileItem> = { emptyList() },
+    onRemoveExcludedFileExtension: suspend (String) -> List<LocalFileItem> = { emptyList() },
     onOpenContainingFolder: (String) -> Boolean = { false },
     onDispatchUrl: (String, String) -> Boolean,
     onOpenPath: (String) -> Boolean,
@@ -210,6 +232,7 @@ internal fun SleekRaycastOverlay(
     onOpenSystemSetting: (SystemSettingShortcut) -> Unit = {},
     onStartTimer: (Int, String, Boolean) -> Unit = { _, _, _ -> },
     onSetAlarm: (Int, Int, String, Boolean) -> Unit = { _, _, _, _ -> },
+    onInsertCalendarEvent: (ParsedCalendarEvent, Boolean) -> Boolean = { _, _ -> false },
     onSaveNewContact: (String, String) -> Boolean,
     onSaveBookmarksList: (List<PipeBookmark>) -> Unit,
     onSaveEnginesList: (List<SearchEngine>) -> Unit,
@@ -240,6 +263,8 @@ internal fun SleekRaycastOverlay(
     var usageMap by remember { mutableStateOf(initialUsage) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
+    var pendingUndo by remember { mutableStateOf<OverlayUndoAction?>(null) }
+    val haptics = LocalHapticFeedback.current
     var inlineQuickAdd by remember {
         mutableStateOf<PaletteItem.QuickAddAction?>(
             if (initialOpenQuickAdd) {
@@ -287,6 +312,23 @@ internal fun SleekRaycastOverlay(
         actionsMenuTarget = null
         errorMsg = null
         statusMsg = null
+        pendingUndo = null
+    }
+
+    // Auto-dismiss transient status toasts (longer window when an inline undo button is active)
+    LaunchedEffect(statusMsg, pendingUndo) {
+        if (statusMsg != null) {
+            delay(if (pendingUndo != null) 4500L else 3200L)
+            statusMsg = null
+            pendingUndo = null
+        }
+    }
+
+    LaunchedEffect(errorMsg) {
+        if (errorMsg != null) {
+            delay(4000L)
+            errorMsg = null
+        }
     }
 
     // Single authoritative focus/IME trigger: waits until the overlay window actually has focus
@@ -645,6 +687,11 @@ internal fun SleekRaycastOverlay(
                     onStartTimer(item.totalSeconds, item.label, true)
                 }
             }
+            is PaletteItem.CalendarEventAction -> {
+                if (!onInsertCalendarEvent(item.event, true)) {
+                    errorMsg = "! no calendar app found"
+                }
+            }
             is PaletteItem.DictionaryAction -> {
                 if (item.isSetupPrompt) {
                     onOpenFullApp(input.text)
@@ -932,10 +979,13 @@ internal fun SleekRaycastOverlay(
                             statusMsg = "ok: $msg"
                         },
                         onHideItem = { toHide ->
+                            val lbl = describeActionTarget(toHide).first.take(26)
                             hiddenItemKeys = onHideItemKey(toHide.usageKey)
-                            statusMsg = "ok: hidden \"${describeActionTarget(toHide).first.take(26)}\" (Settings -> Index to unhide)"
+                            pendingUndo = OverlayUndoAction.UnhideItem(toHide.usageKey, lbl)
+                            statusMsg = "ok: hidden \"$lbl\""
                         },
                         onExcludeFolderPath = { exactPath, label ->
+                            pendingUndo = OverlayUndoAction.RestoreFolder(exactPath, label)
                             statusMsg = "ok: excluded folder \"$label\""
                             coroutineScope.launch {
                                 val pruned = onExcludeFolderPath(exactPath)
@@ -943,6 +993,7 @@ internal fun SleekRaycastOverlay(
                             }
                         },
                         onExcludeExtension = { ext ->
+                            pendingUndo = OverlayUndoAction.RestoreExtension(ext)
                             statusMsg = "ok: ignoring all .$ext files"
                             coroutineScope.launch {
                                 val pruned = onExcludeFileExtension(ext)
@@ -1051,6 +1102,11 @@ internal fun SleekRaycastOverlay(
                             if (tItem.isAlarm) onSetAlarm(tItem.hour24, tItem.minute, tItem.label, false)
                             else onStartTimer(tItem.totalSeconds, tItem.label, false)
                         },
+                        onInsertCalendarEvent = { ev, preferGoogle ->
+                            if (!onInsertCalendarEvent(ev, preferGoogle)) {
+                                errorMsg = "! no calendar app found"
+                            }
+                        },
                         onJumpQuery = { q ->
                             input = TextFieldValue(q, TextRange(q.length))
                         },
@@ -1069,11 +1125,43 @@ internal fun SleekRaycastOverlay(
                     onClose = closeActionsMenu,
                 )
             } else {
+            val searchBarDismissThresholdPx = remember(density) { with(density) { 40.dp.toPx() } }
+            val scopeCyclePrefixes = remember(prefixes) {
+                listOf(
+                    "${prefixes.filesClean} ",
+                    "${prefixes.appsClean} ",
+                    "${prefixes.systemSettingsClean} ",
+                    "${prefixes.youtubeHistoryClean} ",
+                    "cal ",
+                    "",
+                )
+            }
             val searchBarContent: @Composable () -> Unit = {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 44.dp),
+                    .heightIn(min = 44.dp)
+                    .pointerInput(Unit) {
+                        var accumY = 0f
+                        var dismissed = false
+                        detectVerticalDragGestures(
+                            onDragStart = { accumY = 0f; dismissed = false },
+                            onDragEnd = { accumY = 0f; dismissed = false },
+                            onDragCancel = { accumY = 0f; dismissed = false },
+                            onVerticalDrag = { _, dragAmount ->
+                                if (dragAmount > 0f) {
+                                    accumY += dragAmount
+                                    if (!dismissed && accumY >= searchBarDismissThresholdPx) {
+                                        dismissed = true
+                                        runCatching { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                                        onDismiss()
+                                    }
+                                } else {
+                                    accumY = (accumY + dragAmount).coerceAtLeast(0f)
+                                }
+                            },
+                        )
+                    },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (promptPrefix.isNotEmpty()) {
@@ -1137,7 +1225,32 @@ internal fun SleekRaycastOverlay(
                 if (showScopeBadge) {
                     val scopeColor = if (parsedCommand.mode == PromptIntentMode.ALL) c.dim else c.accent
                     Row(
-                        modifier = Modifier.padding(horizontal = 3.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                role = Role.Button,
+                                onClick = {
+                                    runCatching { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+                                    if (parsedCommand.mode != PromptIntentMode.ALL && parsedCommand.filterQuery.isNotBlank()) {
+                                        val stripped = parsedCommand.filterQuery
+                                        input = TextFieldValue(stripped, TextRange(stripped.length))
+                                    } else {
+                                        val curText = input.text.lowercase()
+                                        val curIdx = scopeCyclePrefixes.indexOfFirst { pfx ->
+                                            pfx.isNotEmpty() && curText.trimEnd() == pfx.trimEnd().lowercase()
+                                        }
+                                        val nextPrefix = when {
+                                            parsedCommand.mode == PromptIntentMode.ALL && input.text.isBlank() -> scopeCyclePrefixes.first()
+                                            curIdx >= 0 -> scopeCyclePrefixes[(curIdx + 1) % scopeCyclePrefixes.size]
+                                            else -> ""
+                                        }
+                                        input = TextFieldValue(nextPrefix, TextRange(nextPrefix.length))
+                                    }
+                                },
+                            )
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
@@ -1177,20 +1290,73 @@ internal fun SleekRaycastOverlay(
             }
 
             if (errorMsg != null) {
-                AsciiText(
-                    text = errorMsg!!,
-                    style = AsciiType.small,
-                    color = c.error,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    NerdIcon(glyph = NerdGlyph.ALERT, tint = c.error, size = 13.sp)
+                    AsciiText(
+                        text = errorMsg!!.removePrefix("! ").removePrefix("!"),
+                        style = AsciiType.small,
+                        color = c.error,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
             if (statusMsg != null) {
-                AsciiText(
-                    text = statusMsg!!,
-                    style = AsciiType.small,
-                    color = c.good,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    NerdIcon(glyph = NerdGlyph.DONE, tint = c.good, size = 13.sp)
+                    AsciiText(
+                        text = statusMsg!!.removePrefix("ok: "),
+                        style = AsciiType.small,
+                        color = c.good,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f),
+                    )
+                    val undoAct = pendingUndo
+                    if (undoAct != null) {
+                        AsciiButton(
+                            label = "undo",
+                            primary = true,
+                            spokenLabel = "undo last action",
+                            onClick = {
+                                pendingUndo = null
+                                when (undoAct) {
+                                    is OverlayUndoAction.UnhideItem -> {
+                                        hiddenItemKeys = onUnhideItemKey(undoAct.key)
+                                        statusMsg = "ok: restored \"${undoAct.label}\""
+                                    }
+                                    is OverlayUndoAction.RestoreFolder -> {
+                                        statusMsg = "ok: restoring folder \"${undoAct.label}\"..."
+                                        coroutineScope.launch {
+                                            val rebuilt = onRemoveExcludedFolderPath(undoAct.exactPath)
+                                            storageFiles = rebuilt
+                                            statusMsg = "ok: restored folder \"${undoAct.label}\""
+                                        }
+                                    }
+                                    is OverlayUndoAction.RestoreExtension -> {
+                                        statusMsg = "ok: restoring .${undoAct.ext} files..."
+                                        coroutineScope.launch {
+                                            val rebuilt = onRemoveExcludedFileExtension(undoAct.ext)
+                                            storageFiles = rebuilt
+                                            statusMsg = "ok: restored .${undoAct.ext} files"
+                                        }
+                                    }
+                                }
+                            },
+                        )
+                    }
+                }
             }
             }
 
@@ -1283,8 +1449,51 @@ internal fun SleekRaycastOverlay(
                 val aliasByTargetKey = remember(universalAliases) {
                     universalAliases.associateBy { it.targetKey }
                 }
+                val resultsListState = rememberLazyListState()
+                val canFadeTop by remember(bottomAnchored) {
+                    derivedStateOf {
+                        if (bottomAnchored) resultsListState.canScrollForward else resultsListState.canScrollBackward
+                    }
+                }
+                val canFadeBottom by remember(bottomAnchored) {
+                    derivedStateOf {
+                        if (bottomAnchored) resultsListState.canScrollBackward else resultsListState.canScrollForward
+                    }
+                }
                 LazyColumn(
-                    modifier = listModifier.fillMaxWidth(),
+                    state = resultsListState,
+                    modifier = listModifier
+                        .fillMaxWidth()
+                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                        .drawWithContent {
+                            drawContent()
+                            val fadePx = 18.dp.toPx().coerceAtMost(size.height * 0.25f)
+                            if (fadePx > 1f) {
+                                if (canFadeTop) {
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(Color.Transparent, Color.Black),
+                                            startY = 0f,
+                                            endY = fadePx,
+                                        ),
+                                        size = Size(size.width, fadePx),
+                                        blendMode = BlendMode.DstIn,
+                                    )
+                                }
+                                if (canFadeBottom) {
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(Color.Black, Color.Transparent),
+                                            startY = size.height - fadePx,
+                                            endY = size.height,
+                                        ),
+                                        topLeft = Offset(0f, size.height - fadePx),
+                                        size = Size(size.width, fadePx),
+                                        blendMode = BlendMode.DstIn,
+                                    )
+                                }
+                            }
+                        },
                     reverseLayout = bottomAnchored,
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
@@ -1331,6 +1540,11 @@ internal fun SleekRaycastOverlay(
                                     is PaletteItem.TimerAlarmAction -> {
                                         if (item.isAlarm) onSetAlarm(item.hour24, item.minute, item.label, false)
                                         else onStartTimer(item.totalSeconds, item.label, false)
+                                    }
+                                    is PaletteItem.CalendarEventAction -> {
+                                        if (!onInsertCalendarEvent(item.event, false)) {
+                                            errorMsg = "! no calendar app found"
+                                        }
                                     }
                                     else -> executeItem(item)
                                 }

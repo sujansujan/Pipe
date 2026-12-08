@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.CalendarContract
+import com.sujan.pipe.domain.ParsedCalendarEvent
 import com.sujan.pipe.model.DefaultSystemShortcuts
 import com.sujan.pipe.model.SystemSettingShortcut
 
@@ -278,6 +280,45 @@ object SystemActionsManager {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(fallback)
+            true
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Zero-bloat Google Calendar event creation via Android's standard [CalendarContract.Events]
+     * insert intent (no SDKs, no extra permissions). Prefers Google Calendar when installed and
+     * falls back cleanly to the system's default calendar app.
+     */
+    fun openCalendarInsertIntent(
+        context: Context,
+        event: ParsedCalendarEvent,
+        preferGoogleCalendar: Boolean = true,
+    ): Boolean {
+        fun buildIntent(targetPkg: String?): Intent = Intent(Intent.ACTION_INSERT).apply {
+            data = CalendarContract.Events.CONTENT_URI
+            putExtra(CalendarContract.Events.TITLE, event.title)
+            putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, event.startMillis)
+            putExtra(CalendarContract.EXTRA_EVENT_END_TIME, event.endMillis)
+            putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, event.isAllDay)
+            if (event.location.isNotBlank()) {
+                putExtra(CalendarContract.Events.EVENT_LOCATION, event.location)
+            }
+            if (!targetPkg.isNullOrBlank()) {
+                setPackage(targetPkg)
+            }
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+        if (preferGoogleCalendar) {
+            val launchedGoogle = runCatching {
+                context.startActivity(buildIntent("com.google.android.calendar"))
+                true
+            }.getOrDefault(false)
+            if (launchedGoogle) return true
+        }
+
+        return runCatching {
+            context.startActivity(buildIntent(null))
             true
         }.getOrDefault(false)
     }

@@ -32,8 +32,8 @@ android {
         applicationId = "com.sujan.pipe"
         minSdk = 26
         targetSdk = 34
-        versionCode = 32
-        versionName = "2.15.0"
+        versionCode = 33
+        versionName = "2.16.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }

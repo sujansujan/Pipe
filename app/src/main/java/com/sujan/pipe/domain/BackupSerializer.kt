@@ -147,6 +147,7 @@ object BackupSerializer {
             s.autoLaunchExactAlias?.let { sObj.put("autoLaunchExactAlias", it) }
             s.overlayOpacity?.let { sObj.put("overlayOpacity", it.toDouble()) }
             s.overlayDimAmount?.let { sObj.put("overlayDimAmount", it.toDouble()) }
+            s.overlayBlurRadiusDp?.let { sObj.put("overlayBlurRadiusDp", it) }
             s.overlayCornerRadiusDp?.let { sObj.put("overlayCornerRadiusDp", it) }
             s.overlayBottomAnchored?.let { sObj.put("overlayBottomAnchored", it) }
             s.overlayForceDark?.let { sObj.put("overlayForceDark", it) }
@@ -421,6 +422,7 @@ object BackupSerializer {
                 autoLaunchExactAlias = optBool("autoLaunchExactAlias"),
                 overlayOpacity = optFloat("overlayOpacity"),
                 overlayDimAmount = optFloat("overlayDimAmount"),
+                overlayBlurRadiusDp = optIntVal("overlayBlurRadiusDp"),
                 overlayCornerRadiusDp = optIntVal("overlayCornerRadiusDp"),
                 overlayBottomAnchored = optBool("overlayBottomAnchored"),
                 overlayForceDark = optBool("overlayForceDark"),

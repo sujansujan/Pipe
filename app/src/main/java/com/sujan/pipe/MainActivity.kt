@@ -279,6 +279,9 @@ class MainActivity : ComponentActivity() {
                             viewModel.recordItemUsage(top.usageKey)
                             handleTimerAlarmAction(top, skipUi = true)
                         }
+                        is com.sujan.pipe.domain.PaletteItem.CalendarEventAction -> {
+                            handleInsertCalendarEvent(top.event, preferGoogleCalendar = true)
+                        }
                         is com.sujan.pipe.domain.PaletteItem.CalculatorAction -> {
                             if (top.isValid) {
                                 clipboard.setText(AnnotatedString(top.plainValue))
@@ -412,6 +415,9 @@ class MainActivity : ComponentActivity() {
                 onExecuteTimerAlarm = { action, skipUi ->
                     viewModel.recordItemUsage(action.usageKey)
                     handleTimerAlarmAction(action, skipUi)
+                },
+                onInsertCalendarEvent = { event, preferGoogle ->
+                    handleInsertCalendarEvent(event, preferGoogle)
                 },
                 onSelectDictionaryItem = { dictAction ->
                     if (dictAction.isSetupPrompt) {
@@ -642,6 +648,7 @@ class MainActivity : ComponentActivity() {
                 onSetJsonStatus = viewModel::setJsonStatusMessage,
                 onOverlayOpacityChange = viewModel::setOverlayOpacity,
                 onOverlayDimChange = viewModel::setOverlayDimAmount,
+                onOverlayBlurChange = viewModel::setOverlayBlurRadiusDp,
                 onOverlayCornerChange = viewModel::setOverlayCornerRadiusDp,
                 onOverlayBottomChange = viewModel::setOverlayBottomAnchored,
                 onOverlayForceDarkChange = viewModel::setOverlayForceDark,
@@ -794,6 +801,19 @@ class MainActivity : ComponentActivity() {
             } else {
                 viewModel.setJsonStatusMessage("! no clock app found to start timer")
             }
+        }
+    }
+
+    private fun handleInsertCalendarEvent(
+        event: com.sujan.pipe.domain.ParsedCalendarEvent,
+        preferGoogleCalendar: Boolean,
+    ) {
+        val ok = DeviceIntegrationManager.openCalendarInsertIntent(this, event, preferGoogleCalendar)
+        if (ok) {
+            viewModel.setSearchTextFromExternal("")
+            viewModel.setJsonStatusMessage("ok: opened calendar for \"${event.title.take(28)}\"")
+        } else {
+            viewModel.setJsonStatusMessage("! no calendar app found")
         }
     }
 

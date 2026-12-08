@@ -143,9 +143,11 @@ fun AsciiSliderRow(
     valueRange: ClosedFloatingPointRange<Float>,
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    valueLabel: String? = null,
 ) {
     val c = LocalAscii.current
     val pct = (value * 100f).toInt()
+    val rightText = valueLabel ?: "$pct%"
     val rangeSpan = (valueRange.endInclusive - valueRange.start).coerceAtLeast(0.01f)
     val fraction = ((value - valueRange.start) / rangeSpan).coerceIn(0f, 1f)
 
@@ -157,7 +159,7 @@ fun AsciiSliderRow(
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val cols = rememberCols(AsciiType.small)
             AsciiText(
-                text = leader(label, "$pct%", cols),
+                text = leader(label, rightText, cols),
                 style = AsciiType.body,
                 color = c.fg,
                 softWrap = false,
@@ -268,6 +270,7 @@ internal fun PipeSettingsScreen(
     onSetJsonStatus: (String) -> Unit,
     onOverlayOpacityChange: (Float) -> Unit,
     onOverlayDimChange: (Float) -> Unit,
+    onOverlayBlurChange: (Int) -> Unit = {},
     onOverlayCornerChange: (Int) -> Unit,
     onOverlayBottomChange: (Boolean) -> Unit,
     onOverlayForceDarkChange: (Boolean) -> Unit,
@@ -359,6 +362,13 @@ internal fun PipeSettingsScreen(
                             value = state.overlayDimAmount,
                             valueRange = 0.0f..0.85f,
                             onValueChange = onOverlayDimChange,
+                        )
+                        AsciiSliderRow(
+                            label = "background blur (android 12+)",
+                            value = state.overlayBlurRadiusDp.toFloat(),
+                            valueRange = 0f..40f,
+                            valueLabel = if (state.overlayBlurRadiusDp <= 0) "off" else "${state.overlayBlurRadiusDp}dp",
+                            onValueChange = { onOverlayBlurChange(it.toInt().coerceIn(0, 40)) },
                         )
 
                         AsciiInlineSegmentedRow(

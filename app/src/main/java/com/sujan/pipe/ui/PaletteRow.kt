@@ -221,6 +221,15 @@ fun AsciiRaycastRow(
             hasActionSheet = false
             folderPeekPath = null
         }
+        is com.sujan.pipe.domain.PaletteItem.CalendarEventAction -> {
+            val ev = item.event
+            tagText = "cal"
+            tagColor = c.good
+            titleText = ev.title
+            subtitleText = if (ev.location.isNotBlank()) "${ev.formattedWhen} · @ ${ev.location}" else ev.formattedWhen
+            hasActionSheet = !item.isHintPlaceholder
+            folderPeekPath = null
+        }
         is com.sujan.pipe.domain.PaletteItem.CalculatorAction -> {
             tagText = "="
             tagColor = c.accent
@@ -490,6 +499,9 @@ fun AsciiRaycastRow(
                 }
                 is com.sujan.pipe.domain.PaletteItem.TimerAlarmAction -> {
                     AsciiCategoryIconBadge(glyph = PipeActionGlyph.CLOCK, tint = c.warn)
+                }
+                is com.sujan.pipe.domain.PaletteItem.CalendarEventAction -> {
+                    AsciiCategoryIconBadge(glyph = PipeActionGlyph.CALENDAR, tint = c.good)
                 }
                 is com.sujan.pipe.domain.PaletteItem.CalculatorAction -> {
                     AsciiCategoryIconBadge(glyph = PipeActionGlyph.CALCULATOR, tint = c.accent)

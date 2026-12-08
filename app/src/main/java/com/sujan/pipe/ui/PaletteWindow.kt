@@ -80,6 +80,7 @@ import com.sujan.pipe.data.ExternalTextMode
 import com.sujan.pipe.domain.CalcTapeEntry
 import com.sujan.pipe.domain.DirectNumberPrimaryMode
 import com.sujan.pipe.domain.FuzzyMatcher
+import com.sujan.pipe.domain.ParsedCalendarEvent
 import com.sujan.pipe.domain.PipeCalculator
 import com.sujan.pipe.domain.PromptIntentMode
 import com.sujan.pipe.domain.QueryRouter
@@ -220,6 +221,7 @@ fun AsciiRaycastPaletteWindow(
     onWhatsAppBusinessContact: (ContactItem) -> Unit = {},
     onExecuteDirectNumber: (com.sujan.pipe.domain.PaletteItem.DirectNumberAction, DirectNumberPrimaryMode) -> Unit = { _, _ -> },
     onExecuteTimerAlarm: (com.sujan.pipe.domain.PaletteItem.TimerAlarmAction, Boolean) -> Unit = { _, _ -> },
+    onInsertCalendarEvent: (ParsedCalendarEvent, Boolean) -> Unit = { _, _ -> },
     onScopeIntoFolder: (String) -> Unit,
     onOpenChildFile: ((LocalFileItem) -> Unit)? = null,
     onBookmarkFile: ((LocalFileItem) -> Unit)? = null,
@@ -278,6 +280,7 @@ fun AsciiRaycastPaletteWindow(
         PromptIntentMode.SYSTEM_SETTINGS_ONLY -> "${prefixes.systemSettingsClean}:settings"
         PromptIntentMode.DIRECT_NUMBER_ONLY -> "wa:number"
         PromptIntentMode.TIMER_ALARM_ONLY -> "clk:timer"
+        PromptIntentMode.CALENDAR_ONLY -> "cal:event"
         PromptIntentMode.CALCULATOR_ONLY -> "=:calc"
         else -> parsedCommand.mode.scopeBadge
     }
@@ -497,6 +500,7 @@ fun AsciiRaycastPaletteWindow(
                                         onExecuteDirectNumber(item, alt)
                                     }
                                     is com.sujan.pipe.domain.PaletteItem.TimerAlarmAction -> onExecuteTimerAlarm(item, false)
+                                    is com.sujan.pipe.domain.PaletteItem.CalendarEventAction -> onInsertCalendarEvent(item.event, false)
                                     else -> actionSheetItem = item
                                 }
                             },
@@ -692,6 +696,10 @@ fun AsciiRaycastPaletteWindow(
             onExecuteDirectNumber = { act, mode ->
                 actionSheetItem = null
                 onExecuteDirectNumber(act, mode)
+            },
+            onInsertCalendarEvent = { ev, preferGoogle ->
+                actionSheetItem = null
+                onInsertCalendarEvent(ev, preferGoogle)
             },
             onScopeFolder = { scopeCmd ->
                 actionSheetItem = null

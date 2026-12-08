@@ -82,6 +82,7 @@ import com.sujan.pipe.data.ExternalTextMode
 import com.sujan.pipe.domain.CalcTapeEntry
 import com.sujan.pipe.domain.DirectNumberPrimaryMode
 import com.sujan.pipe.domain.FuzzyMatcher
+import com.sujan.pipe.domain.ParsedCalendarEvent
 import com.sujan.pipe.domain.PipeCalculator
 import com.sujan.pipe.domain.PromptIntentMode
 import com.sujan.pipe.domain.QueryRouter
@@ -225,6 +226,7 @@ fun AsciiResultActionSheet(
     onWhatsAppContact: (ContactItem) -> Unit,
     onWhatsAppBusinessContact: (ContactItem) -> Unit = {},
     onExecuteDirectNumber: (com.sujan.pipe.domain.PaletteItem.DirectNumberAction, DirectNumberPrimaryMode) -> Unit = { _, _ -> },
+    onInsertCalendarEvent: (ParsedCalendarEvent, Boolean) -> Unit = { _, _ -> },
     onScopeFolder: (String) -> Unit,
     onBookmarkFile: (LocalFileItem) -> Unit,
     onShareFile: (LocalFileItem) -> Unit,
@@ -640,6 +642,35 @@ fun AsciiResultActionSheet(
                         } else {
                             AsciiButton("close", onDismiss)
                         }
+                    }
+
+                    is com.sujan.pipe.domain.PaletteItem.CalendarEventAction -> {
+                        val ev = item.event
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                AsciiKindBadge("cal", c.good)
+                                Spacer(Modifier.width(8.dp))
+                                Column {
+                                    AsciiText(ev.title, style = AsciiType.title, color = c.fg, maxLines = 1)
+                                    AsciiText(ev.formattedWhen, style = AsciiType.small, color = c.dim, maxLines = 1)
+                                }
+                            }
+                            AsciiButton("x", onDismiss)
+                        }
+                        AsciiRule(glyph = "-", color = c.border)
+                        AsciiSheetActionRow("cal", "Create in Google Calendar", { onInsertCalendarEvent(ev, true) }, isPrimary = true)
+                        AsciiSheetActionRow("open", "Create in Default Calendar", { onInsertCalendarEvent(ev, false) })
+                        val toggled = ev.withAllDayToggled()
+                        AsciiSheetActionRow(
+                            "ui",
+                            if (ev.isAllDay) "Create as Timed Event (9:00 AM)" else "Create as All-Day Event",
+                            { onInsertCalendarEvent(toggled, true) },
+                        )
+                        AsciiSheetActionRow("copy", "Copy event summary", { onCopyText(ev.summaryLine()) })
                     }
 
                     else -> {

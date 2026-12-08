@@ -217,6 +217,7 @@ class PipeRepository(context: Context) {
             autoLaunchExactAlias = loadAutoLaunchExactAlias(),
             overlayOpacity = loadOverlayOpacity(),
             overlayDimAmount = loadOverlayDimAmount(),
+            overlayBlurRadiusDp = loadOverlayBlurRadiusDp(),
             overlayCornerRadiusDp = loadOverlayCornerRadiusDp(),
             overlayBottomAnchored = loadOverlayBottomAnchored(),
             overlayForceDark = loadOverlayForceDark(),
@@ -291,6 +292,7 @@ class PipeRepository(context: Context) {
             s.autoLaunchExactAlias?.let(::saveAutoLaunchExactAlias)
             s.overlayOpacity?.let(::saveOverlayOpacity)
             s.overlayDimAmount?.let(::saveOverlayDimAmount)
+            s.overlayBlurRadiusDp?.let(::saveOverlayBlurRadiusDp)
             s.overlayCornerRadiusDp?.let(::saveOverlayCornerRadiusDp)
             s.overlayBottomAnchored?.let(::saveOverlayBottomAnchored)
             s.overlayForceDark?.let(::saveOverlayForceDark)
@@ -567,6 +569,9 @@ class PipeRepository(context: Context) {
 
     fun loadOverlayDimAmount(): Float = prefs.getFloat("overlay_dim_v1", 0.35f).coerceIn(0.0f, 0.85f)
     fun saveOverlayDimAmount(dim: Float) = prefs.edit().putFloat("overlay_dim_v1", dim.coerceIn(0.0f, 0.85f)).apply()
+
+    fun loadOverlayBlurRadiusDp(): Int = prefs.getInt("overlay_blur_dp_v1", 18).coerceIn(0, 40)
+    fun saveOverlayBlurRadiusDp(dp: Int) = prefs.edit().putInt("overlay_blur_dp_v1", dp.coerceIn(0, 40)).apply()
 
     fun loadOverlayCornerRadiusDp(): Int = prefs.getInt("overlay_corner_dp_v2", 10).coerceIn(0, 28)
     fun saveOverlayCornerRadiusDp(dp: Int) {

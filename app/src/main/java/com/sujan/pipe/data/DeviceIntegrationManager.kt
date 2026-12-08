@@ -1,6 +1,7 @@
 package com.sujan.pipe.data
 
 import android.content.Context
+import com.sujan.pipe.domain.ParsedCalendarEvent
 import com.sujan.pipe.model.AppShortcutItem
 import com.sujan.pipe.model.ContactItem
 import com.sujan.pipe.model.InstalledAppItem
@@ -93,4 +94,9 @@ object DeviceIntegrationManager {
         SystemActionsManager.startCountdownTimer(context, totalSeconds, label, skipUi)
     fun setSystemAlarm(context: Context, hour24: Int, minute: Int, label: String = "", skipUi: Boolean = true): Boolean =
         SystemActionsManager.setSystemAlarm(context, hour24, minute, label, skipUi)
+    fun openCalendarInsertIntent(
+        context: Context,
+        event: ParsedCalendarEvent,
+        preferGoogleCalendar: Boolean = true,
+    ): Boolean = SystemActionsManager.openCalendarInsertIntent(context, event, preferGoogleCalendar)
 }

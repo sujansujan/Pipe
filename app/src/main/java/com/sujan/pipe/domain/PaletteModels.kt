@@ -69,6 +69,7 @@ enum class PromptIntentMode(val scopeBadge: String) {
     SYSTEM_SETTINGS_ONLY("set:sys"),
     DIRECT_NUMBER_ONLY("wa:num"),
     TIMER_ALARM_ONLY("clk:time"),
+    CALENDAR_ONLY("cal:event"),
     CALCULATOR_ONLY("=:calc"),
     SCOPED_FOLDER("b:folder"),
     ENGINE_ONLY("s:pipe"),
@@ -249,6 +250,14 @@ sealed interface PaletteItem {
         val subtitle: String,
         override val usageKey: String = if (isAlarm) "alarm:$hour24:$minute" else "timer:$totalSeconds",
         override val rankScore: Int = 97_000,
+        override val usageCount: Int = 0,
+    ) : PaletteItem
+
+    data class CalendarEventAction(
+        val event: ParsedCalendarEvent,
+        val isHintPlaceholder: Boolean = false,
+        override val usageKey: String = "cal:${event.title.lowercase()}:${event.startMillis}",
+        override val rankScore: Int = 97_200,
         override val usageCount: Int = 0,
     ) : PaletteItem
 

@@ -357,6 +357,28 @@ internal fun SleekOverlayRow(
             }
         }
 
+        is PaletteItem.CalendarEventAction -> {
+            val ev = item.event
+            val subText = if (ev.location.isNotBlank()) {
+                "${ev.formattedWhen} · @ ${ev.location}"
+            } else {
+                ev.formattedWhen
+            }
+            Row(
+                modifier = rowSurfaceMod
+                    .then(rowClickMod)
+                    .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AsciiCategoryIconBadge(glyph = PipeActionGlyph.CALENDAR, tint = c.good)
+                Column(modifier = Modifier.weight(1f)) {
+                    AsciiText(ev.title, style = if (isTop) AsciiType.title else AsciiType.body, color = c.fg, maxLines = 1)
+                    AsciiText(subText, style = AsciiType.small, color = c.dim, maxLines = 1)
+                }
+                rowActionsBtn()
+            }
+        }
+
         is PaletteItem.DictionaryAction -> {
             val d = item.entry
             val titleText = if (item.isSetupPrompt || d == null) {

@@ -144,6 +144,7 @@ data class PipeUiState(
     val externalTextMode: ExternalTextMode = ExternalTextMode.OPEN_OVERLAY,
     val overlayOpacity: Float = 0.88f,
     val overlayDimAmount: Float = 0.35f,
+    val overlayBlurRadiusDp: Int = 18,
     val overlayCornerRadiusDp: Int = 10,
     val overlayBottomAnchored: Boolean = true,
     val overlayForceDark: Boolean = false,
@@ -204,6 +205,7 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
             externalTextMode = repository.loadExternalTextMode(),
             overlayOpacity = repository.loadOverlayOpacity(),
             overlayDimAmount = repository.loadOverlayDimAmount(),
+            overlayBlurRadiusDp = repository.loadOverlayBlurRadiusDp(),
             overlayCornerRadiusDp = repository.loadOverlayCornerRadiusDp(),
             overlayBottomAnchored = repository.loadOverlayBottomAnchored(),
             overlayForceDark = repository.loadOverlayForceDark(),
@@ -1137,6 +1139,12 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
         _uiState.update { it.copy(overlayDimAmount = clamped) }
     }
 
+    fun setOverlayBlurRadiusDp(dp: Int) {
+        val clamped = dp.coerceIn(0, 40)
+        repository.saveOverlayBlurRadiusDp(clamped)
+        _uiState.update { it.copy(overlayBlurRadiusDp = clamped) }
+    }
+
     fun setOverlayCornerRadiusDp(dp: Int) {
         val clamped = dp.coerceIn(0, 28)
         repository.saveOverlayCornerRadiusDp(clamped)
@@ -1204,6 +1212,7 @@ class PipeViewModel(private val repository: PipeRepository) : ViewModel() {
                 autoLaunchExactAlias = repository.loadAutoLaunchExactAlias(),
                 overlayOpacity = repository.loadOverlayOpacity(),
                 overlayDimAmount = repository.loadOverlayDimAmount(),
+                overlayBlurRadiusDp = repository.loadOverlayBlurRadiusDp(),
                 overlayCornerRadiusDp = repository.loadOverlayCornerRadiusDp(),
                 overlayBottomAnchored = repository.loadOverlayBottomAnchored(),
                 overlayForceDark = repository.loadOverlayForceDark(),

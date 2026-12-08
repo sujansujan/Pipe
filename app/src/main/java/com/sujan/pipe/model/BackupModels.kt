@@ -15,6 +15,7 @@ data class BackupAppSettings(
     val autoLaunchExactAlias: Boolean? = null,
     val overlayOpacity: Float? = null,
     val overlayDimAmount: Float? = null,
+    val overlayBlurRadiusDp: Int? = null,
     val overlayCornerRadiusDp: Int? = null,
     val overlayBottomAnchored: Boolean? = null,
     val overlayForceDark: Boolean? = null,

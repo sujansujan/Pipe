@@ -94,6 +94,9 @@ object NerdGlyph {
     val SHORTCUT = nf(0xF140C)       // md-lightning_bolt_outline
     val HISTORY = nf(0xF02DA)        // md-history
     val CLOCK = nf(0xF0150)          // md-clock_outline
+    val CALENDAR = nf(0xF0B67)       // md-calendar_outline
+    val UNDO = nf(0xF054D)           // md-undo_variant
+    val ALERT = nf(0xF05D6)          // md-alert_circle_outline
 
     // Deep System Settings categories
     val SYS_ADB = nf(0xF07B7)        // md-console_line
@@ -204,7 +207,9 @@ fun inferButtonIconSpec(rawLabel: String): ButtonIconSpec {
         sLower.startsWith("import") || sLower.startsWith("load ") -> NerdGlyph.IMPORT
         sLower.startsWith("copy") || sLower == "cp" -> NerdGlyph.COPY
         sLower.startsWith("paste") -> NerdGlyph.PASTE
-        sLower.startsWith("clear") -> NerdGlyph.CLEAR_ALL
+        sLower == "clear" || sLower.startsWith("clear") -> NerdGlyph.CLEAR_ALL
+        sLower == "undo" || sLower.startsWith("undo ") -> NerdGlyph.UNDO
+        sLower == "cal" || sLower.startsWith("calendar") || sLower.startsWith("create in ") -> NerdGlyph.CALENDAR
         sLower.startsWith("reset") || sLower == "yt defaults" -> NerdGlyph.PLAY_START
         sLower.startsWith("unhide") || sLower == "show" || sLower == "view" -> NerdGlyph.PREVIEW
         sLower.startsWith("save") -> NerdGlyph.SAVE

@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sujan.pipe.domain.PaletteItem
+import com.sujan.pipe.domain.ParsedCalendarEvent
 import com.sujan.pipe.domain.PromptIntentMode
 import com.sujan.pipe.model.BookmarkKind
 import com.sujan.pipe.model.ContactItem
@@ -111,6 +112,8 @@ enum class PipeActionGlyph(val nerdChar: String) {
     OPEN_APP(NerdGlyph.OPEN_APP),
     CALCULATOR(NerdGlyph.CALCULATOR),
     CLOCK(NerdGlyph.CLOCK),
+    CALENDAR(NerdGlyph.CALENDAR),
+    UNDO(NerdGlyph.UNDO),
     SETTINGS(NerdGlyph.SETTINGS),
     APP(NerdGlyph.APP),
     SHORTCUT(NerdGlyph.SHORTCUT),
@@ -216,6 +219,7 @@ fun glyphForScopeMode(mode: PromptIntentMode): PipeActionGlyph = when (mode) {
     PromptIntentMode.CLIPBOARD_ONLY -> PipeActionGlyph.CLIPBOARD
     PromptIntentMode.SYSTEM_SETTINGS_ONLY -> PipeActionGlyph.SETTINGS
     PromptIntentMode.TIMER_ALARM_ONLY -> PipeActionGlyph.CLOCK
+    PromptIntentMode.CALENDAR_ONLY -> PipeActionGlyph.CALENDAR
     PromptIntentMode.CALCULATOR_ONLY -> PipeActionGlyph.CALCULATOR
     PromptIntentMode.HISTORY_ONLY -> PipeActionGlyph.HISTORY
     PromptIntentMode.ADD_COMMAND -> PipeActionGlyph.QUICK_ADD
@@ -251,6 +255,7 @@ fun compactScopeLabel(
     PromptIntentMode.SYSTEM_SETTINGS_ONLY -> prefixes.systemSettingsClean
     PromptIntentMode.DIRECT_NUMBER_ONLY -> "wa"
     PromptIntentMode.TIMER_ALARM_ONLY -> "clk"
+    PromptIntentMode.CALENDAR_ONLY -> "cal"
     PromptIntentMode.CALCULATOR_ONLY -> "="
     PromptIntentMode.ADD_COMMAND -> "+"
     PromptIntentMode.RM_COMMAND -> "-"
@@ -437,6 +442,7 @@ fun describeActionTarget(item: PaletteItem?): Pair<String, String> = when (item)
     is PaletteItem.DictionaryAction -> (item.entry?.word ?: item.setupTitle) to "dictionary"
     is PaletteItem.SystemSettingAction -> item.shortcut.title to "system setting"
     is PaletteItem.TimerAlarmAction -> item.title to item.subtitle
+    is PaletteItem.CalendarEventAction -> item.event.title to item.event.formattedWhen
     is PaletteItem.ClipboardAction -> item.title to item.subtitle
     is PaletteItem.QuickAddAction -> item.title to item.subtitle
     is PaletteItem.QuickRemoveAction -> item.displayTitle to item.aliasOrKeyword
@@ -481,6 +487,7 @@ fun buildOverlayActionsForItem(
     onOpenYouTubeWatch: (YouTubeWatchEntry, Boolean) -> Unit,
     onDeleteYouTubeWatch: (YouTubeWatchEntry) -> Unit,
     onOpenTimerAlarmClockUi: (PaletteItem.TimerAlarmAction) -> Unit,
+    onInsertCalendarEvent: (ParsedCalendarEvent, Boolean) -> Unit = { _, _ -> },
     onJumpQuery: (String) -> Unit,
     onOpenCalculator: () -> Unit,
     onOpenQuickAdd: () -> Unit,
@@ -516,6 +523,15 @@ fun buildOverlayActionsForItem(
                 keywords = "clip paste text url",
                 tone = OverlayActionTone.NORMAL,
                 onInvoke = { onJumpQuery("clip") },
+            )
+            actions += OverlayActionEntry(
+                id = "idle_calendar",
+                glyph = PipeActionGlyph.CALENDAR,
+                title = "New Calendar Event",
+                subtitle = "cal book club tomorrow at 9 am",
+                keywords = "calendar event schedule meeting google cal",
+                tone = OverlayActionTone.GOOD,
+                onInvoke = { onJumpQuery("cal ") },
             )
         }
 
@@ -1209,6 +1225,49 @@ fun buildOverlayActionsForItem(
                 tone = OverlayActionTone.ACCENT,
                 onInvoke = { onOpenTimerAlarmClockUi(item) },
             )
+        }
+
+        is PaletteItem.CalendarEventAction -> {
+            val ev = item.event
+            actions += OverlayActionEntry(
+                id = "cal_google",
+                glyph = PipeActionGlyph.CALENDAR,
+                title = "Create in Google Calendar",
+                subtitle = ev.formattedWhen + if (ev.location.isNotBlank()) " @ ${ev.location}" else "",
+                keywords = "google calendar create add event schedule",
+                tone = OverlayActionTone.PRIMARY,
+                onInvoke = { onInsertCalendarEvent(ev, true) },
+            )
+            actions += OverlayActionEntry(
+                id = "cal_default",
+                glyph = PipeActionGlyph.OPEN,
+                title = "Create in Default Calendar",
+                subtitle = "open system calendar chooser",
+                keywords = "default system calendar",
+                tone = OverlayActionTone.ACCENT,
+                onInvoke = { onInsertCalendarEvent(ev, false) },
+            )
+            if (!item.isHintPlaceholder) {
+                val toggled = ev.withAllDayToggled()
+                actions += OverlayActionEntry(
+                    id = "cal_toggle_allday",
+                    glyph = PipeActionGlyph.CLOCK,
+                    title = if (ev.isAllDay) "Create as Timed Event (9:00 AM)" else "Create as All-Day Event",
+                    subtitle = toggled.formattedWhen,
+                    keywords = "all day toggle timed duration",
+                    tone = OverlayActionTone.NORMAL,
+                    onInvoke = { onInsertCalendarEvent(toggled, true) },
+                )
+                actions += OverlayActionEntry(
+                    id = "cal_copy",
+                    glyph = PipeActionGlyph.COPY,
+                    title = "Copy Event Summary",
+                    subtitle = ev.summaryLine(),
+                    keywords = "copy summary text clipboard",
+                    tone = OverlayActionTone.NORMAL,
+                    onInvoke = { onCopyText(ev.summaryLine(), "copied event summary") },
+                )
+            }
         }
 
         is PaletteItem.ClipboardAction -> {

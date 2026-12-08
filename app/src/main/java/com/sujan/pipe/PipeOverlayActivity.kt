@@ -2,6 +2,7 @@ package com.sujan.pipe
 
 import android.app.SearchManager
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -152,9 +153,13 @@ class PipeOverlayActivity : ComponentActivity() {
         )
 
         val dimAmount = repository.loadOverlayDimAmount()
+        val blurRadiusDp = repository.loadOverlayBlurRadiusDp()
         window?.let { w ->
             WindowCompat.setDecorFitsSystemWindows(w, false)
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadiusDp > 0) {
+                w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            }
             if (initialOpenCalc) {
                 w.setSoftInputMode(
                     WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
@@ -163,6 +168,11 @@ class PipeOverlayActivity : ComponentActivity() {
             }
             w.attributes = w.attributes.apply {
                 this.dimAmount = dimAmount
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurRadiusDp > 0) {
+                    this.blurBehindRadius = (blurRadiusDp * resources.displayMetrics.density)
+                        .toInt()
+                        .coerceIn(0, 120)
+                }
             }
         }
 
@@ -328,6 +338,7 @@ class PipeOverlayActivity : ComponentActivity() {
                     onRecordUsage = { key -> repository.incrementUsage(key) },
                     onSaveUniversalAliases = { updated -> repository.saveUniversalAliases(updated) },
                     onHideItemKey = { key -> repository.hideItemKey(key) },
+                    onUnhideItemKey = { key -> repository.unhideItemKey(key) },
                     onExcludeFolderPath = { exactPath ->
                         val cur = repository.loadExcludedFolders()
                         if (cur.none { it.equals(exactPath, ignoreCase = true) }) {
@@ -335,6 +346,13 @@ class PipeOverlayActivity : ComponentActivity() {
                         }
                         withContext(Dispatchers.IO) {
                             DeviceIntegrationManager.pruneExcludedFromIndex(applicationContext)
+                        }
+                    },
+                    onRemoveExcludedFolderPath = { exactPath ->
+                        val cur = repository.loadExcludedFolders()
+                        repository.saveExcludedFolders(cur.filterNot { it.equals(exactPath, ignoreCase = true) })
+                        withContext(Dispatchers.IO) {
+                            DeviceIntegrationManager.rebuildAndSaveStorageIndex(applicationContext, repository.loadBookmarks())
                         }
                     },
                     onExcludeFileExtension = { rawExt ->
@@ -347,6 +365,14 @@ class PipeOverlayActivity : ComponentActivity() {
                         }
                         withContext(Dispatchers.IO) {
                             DeviceIntegrationManager.pruneExcludedFromIndex(applicationContext)
+                        }
+                    },
+                    onRemoveExcludedFileExtension = { rawExt ->
+                        val clean = rawExt.trim().lowercase().removePrefix(".")
+                        val cur = repository.loadExcludedExtensions()
+                        repository.saveExcludedExtensions(cur.filterNot { it.equals(clean, ignoreCase = true) })
+                        withContext(Dispatchers.IO) {
+                            DeviceIntegrationManager.rebuildAndSaveStorageIndex(applicationContext, repository.loadBookmarks())
                         }
                     },
                     onOpenContainingFolder = { filePath ->
@@ -441,6 +467,11 @@ class PipeOverlayActivity : ComponentActivity() {
                     },
                     onSetAlarm = { h, m, lbl, skipUi ->
                         if (DeviceIntegrationManager.setSystemAlarm(this, h, m, lbl, skipUi)) finish()
+                    },
+                    onInsertCalendarEvent = { event, preferGoogle ->
+                        val ok = DeviceIntegrationManager.openCalendarInsertIntent(this, event, preferGoogle)
+                        if (ok) finish()
+                        ok
                     },
                     onSaveNewContact = { name, phone ->
                         DeviceIntegrationManager.insertContactDirect(this, name, phone)
